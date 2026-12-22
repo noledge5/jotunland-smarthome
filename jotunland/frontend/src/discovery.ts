@@ -213,7 +213,7 @@ export const KIND_LABEL: Record<Kind, string> = {
 };
 
 /** Kurzform für Namensvorschläge ("Thermostat Wohnzimmer") */
-const KIND_SHORT: Partial<Record<Kind, string>> = { thermostat: "Thermostat", climate_sensor: "Klima", window: "Fenster", door: "Tür" };
+export const KIND_SHORT: Partial<Record<Kind, string>> = { thermostat: "Thermostat", climate_sensor: "Klima", window: "Fenster", door: "Tür" };
 
 export function classify(infos: EntityInfo[], vendorText: string): Kind {
   const v = vendorText;
@@ -226,11 +226,11 @@ export function classify(infos: EntityInfo[], vendorText: string): Kind {
   if (has("cover")) return "cover";
   if (has("light")) return "light";
   if (has("binary_sensor", ["window"])) return "window";
-  if (has("binary_sensor", ["door", "garage_door", "opening"])) return /tuer|door/.test(v) ? "door" : "window";
+  if (has("binary_sensor", ["door", "garage_door", "opening"])) return /tuer|door/.test(v) && !/window|fenster/.test(v) ? "door" : "window";
   if (has("binary_sensor", ["motion", "occupancy", "presence"])) return "motion";
   if (has("binary_sensor", ["moisture"])) return "water_leak";
   if (has("binary_sensor", ["smoke"])) return "smoke";
-  if (has("switch") && has("sensor", ["power", "energy"])) return "plug";
+  if (has("switch") && (has("sensor", ["power", "energy"]) || /\bplug\b|steckdose|\bsocket\b|\boutlet\b/.test(v))) return "plug";
   if (has("switch")) return "switch";
   if (has("event") || infos.some((i) => /action|click/.test(i.id))) return "remote";
   if (has("sensor", ["temperature"]) || has("sensor", ["humidity"])) return "climate_sensor";

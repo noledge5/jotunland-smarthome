@@ -28,6 +28,11 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     src/energy.ts, history.ts   Energiebilanz und -statistik, Läufe, Logbuch
     src/components/             ui (Grundbausteine), controls (Geräte), systems (Batterie, Wallbox, AC THOR,
                                 Kessel), charts, sheets/EntitySheet (Blätter), houseArt (Hausbild)
+    src/automation.ts           Baukasten: Modell ↔ HA-Automation (build/parse). parse gibt null, sobald etwas nicht
+                                vollständig darstellbar ist – sonst ginge beim Speichern etwas verloren
+    src/zigbee.ts               Anlernen über Zigbee2MQTT (MQTT-Integration von HA), Name, Raum und IDs
+    src/views/Builder, NewDevice; components/steps   Seiten dazu; gespeichert wird über den Add-on-Server
+                                (/jotunland/automation/<id> → automations.yaml, ID-Präfix jotunland_eigen_)
     src/tests/                  Unit-Tests (vitest)
     src/haPackage.ts            füllt Platzhalter im Paket mit den erkannten entity_ids
   homeassistant/packages/jotunland.yaml   Vorlage mit Platzhaltern sensor.anpassen_… –

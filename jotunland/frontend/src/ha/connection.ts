@@ -172,15 +172,39 @@ export function reloadAll() {
   window.location.reload();
 }
 
-export async function addonApi<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`./jotunland/${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { "Content-Type": "application/json" },
+export type Method = "GET" | "POST" | "DELETE";
+
+async function http<T>(url: string, method: Method, body?: unknown, headers?: Record<string, string>): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    cache: "no-store",
+    headers: { "Content-Type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data?.error ?? `Fehler ${res.status}`), { data });
+  if (!res.ok) throw Object.assign(new Error(data?.error ?? data?.message ?? `Fehler ${res.status}`), { data, status: res.status });
   return data as T;
+}
+
+export const addonApi = <T,>(path: string, body?: unknown, method: Method = body === undefined ? "GET" : "POST") => http<T>(`./jotunland/${path}`, method, body);
+
+/** Automations-Editor von Home Assistant – ohne Add-on direkt, mit der Anmeldung der Verbindung */
+export const coreApi = <T,>(c: Connection, path: string, method: Method, body?: unknown) =>
+  http<T>(`${c.options.auth!.data.hassUrl}/api/${path}`, method, body, { Authorization: `Bearer ${c.options.auth!.accessToken}` });
+
+/** Seite in Home Assistant öffnen: in der Seitenleiste bzw. App im selben Fenster, sonst in einem neuen Tab */
+export function openHomeAssistant(path: string, url?: string) {
+  try {
+    const top = window.top as (Window & typeof globalThis) | null;
+    if (servedViaIngress() && top && top !== window) {
+      top.history.pushState(null, "", path);
+      top.dispatchEvent(new top.CustomEvent("location-changed", { detail: { replace: false } }));
+      return;
+    }
+  } catch {
+    /* fremde Domain → neuer Tab */
+  }
+  window.open(`${(url ?? window.location.origin).replace(/\/$/, "")}${path}`, "_blank", "noopener");
 }
 
 /** Im Add-on meldet der Server sich bei HA an – die Oberfläche braucht kein Token. */

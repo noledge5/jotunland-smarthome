@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 22.12.2026 · Add-on 1.0.0 · Paket-Version 9
+Stand: 22.12.2026 · Add-on 1.1.0 · Paket-Version 9
 
 ## Stand heute
 
@@ -22,7 +22,7 @@ Stand: 22.12.2026 · Add-on 1.0.0 · Paket-Version 9
 
 1. **Zigbee-Repeater kaufen** (Zigbee-Steckdose mit Netzteil, z. B. Sonoff S26R2ZB, IKEA Tretakt, ~10–15 €),
    zwischen Stick und Schlafzimmer einstecken. Größter Gewinn für die Funkqualität. Anlernen als erster
-   echter Fall für „Neues Gerät“ (unten).
+   echter Fall für „Neues Gerät“ (Geräte → „Neues Gerät“).
 2. **Thermostat-Firmware 1.4.4** (beide TRVZB, Update in Zigbee2MQTT angeboten). Erst **nach** dem Repeater –
    ein OTA-Update dauert 30–60 min je Gerät und bricht bei schwachem Funk eher ab.
 3. **Fröling Connect** neu anmelden (HA → Einstellungen → Geräte & Dienste → Fröling Connect: „Wrong username
@@ -32,35 +32,25 @@ Stand: 22.12.2026 · Add-on 1.0.0 · Paket-Version 9
 5. **Wallbox** (eProWallbox, OCPP): Wallbox auf `ws://<HA-IP>:9000/<Name>` einstellen, danach Zuordnung im
    Assistenten. Bis dahin installiert Jotunland keine Wallbox-Automationen.
 
-## Nächstes Feature: Geräte anlernen und Automationen bauen
+## Erledigt mit 1.1.0: Geräte anlernen und Automationen bauen
 
-Wunsch: ein echter Ablauf in Jotunland, um neue Geräte zu verbinden und einfach Automationen zu bauen.
-Automationen sollen **in Jotunland und im HA-Editor** bearbeitbar sein.
+Entscheidungen dazu:
 
-### „Neues Gerät“ (Assistent)
+- Umbenannt wird in Zigbee2MQTT mit `homeassistant_rename: false`; die IDs setzt Jotunland selbst über die
+  Entity-Registry. So bleiben IDs stehen, die schon in einer Automation, einem Skript oder einer Szene vorkommen.
+- „Fenster offen → Heizung aus“ bleibt beim Paket/Assistenten (sonst gäbe es sie doppelt); Baukasten und
+  Anlernen verlinken dorthin.
+- Geräte aus dem Netzwerk werden gelistet, die Anmeldung läuft in Home Assistant.
+- ID-Präfix eigener Automationen: `jotunland_eigen_`. Batterie/Envoy bietet der Baukasten nicht als Aktion an
+  (gehört Heartbeat).
 
-1. Art wählen: Zigbee (Zigbee2MQTT) oder „im Netzwerk gefunden“ (HA-Discovery / config flows).
-2. Zigbee: `permit_join` für 120 s über `zigbee2mqtt/bridge/request/permit_join` (Countdown, Abbrechen),
-   neue Geräte live über `zigbee2mqtt/bridge/event` (`device_joined`, `device_interview`) anzeigen.
-3. Name + Raum: Vorschlag aus Gerätetyp und Raum („Fenster Schlafzimmer“). Umbenennen über
-   `bridge/request/device/rename` mit `homeassistant_rename: true` (so wurden die Büro-/Schlafzimmer-Sensoren
-   am 21.11. eingerichtet), Raum über `config/device_registry/update`; Fensterkontakt → `device_class: window`.
-4. Vorschläge je Gerätetyp: Fensterkontakt + Thermostat im Raum → „Fenster offen → Heizung aus“;
-   Raumthermometer + TRVZB → externen Fühler nutzen (`external_temperature_input`,
-   `temperature_sensor_select: external`); Steckdose → Zeitplan / PV-Überschuss.
-5. Funkqualität nach dem Anlernen zeigen (Linkquality-Sensor ist jetzt aktiviert).
+## Offen am Baukasten
 
-### „Neue Automation“ (Wenn → Falls → Dann)
-
-- Bausteine per Auswahl: **Wenn** (Gerätezustand, Uhrzeit, Sonnenauf/-untergang, PV-Überschuss, Abwesend),
-  **Falls** (Zeitfenster, Zustand, Temperatur), **Dann** (schalten, Solltemperatur, Meldung, Szene).
-- Speichern als **normale HA-Automation** über `config/automation/config/<id>` (landet in `automations.yaml`,
-  im HA-Editor bearbeitbar). ID-Präfix `jotunland_`, damit die Seite „Automationen“ sie zeigt.
-- Jede Automation schreibt ihre Entscheidung per `logbook.log` mit Namen „Jotunland …“ (siehe CLAUDE.md),
-  damit Verlauf und Statuszeilen sie zeigen.
-- Vorlagen statt leerer Seite: „Fenster offen → Heizung aus“, „Überschuss → einschalten“, „Abends absenken“.
-- Bearbeiten in Jotunland nur für Automationen, deren Struktur der Baukasten versteht; andere → Link in den
-  HA-Editor.
+1. **Mit echter Hardware prüfen:** getestet mit Home Assistant 2026.2 und einem nachgebauten Zigbee2MQTT.
+   Erster echter Fall ist die Repeater-Steckdose.
+2. **Externer Raumfühler für TRVZB** (`external_temperature_input`, `temperature_sensor_select: external`) –
+   braucht eine laufende Übertragung mit Rückfall auf den eingebauten Fühler, wenn der externe ausfällt.
+3. **Taster und Fernbedienungen als Auslöser.**
 
 ## Merkzettel
 

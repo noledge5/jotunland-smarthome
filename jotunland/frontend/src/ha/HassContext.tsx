@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { callService as haCallService, ERR_CANNOT_CONNECT, ERR_CONNECTION_LOST, ERR_INVALID_AUTH, subscribeEntities, type Connection, type HassEntities, type HassEntity } from "home-assistant-js-websocket";
-import { addonApi, clearTokens, connect, connectAddon, loadSettings, needsSetup, probeAddon, saveSettings, servedViaIngress, sessionExpired, type AddonStatus, type ConnSettings } from "./connection";
+import { addonApi, clearTokens, coreApi, connect, connectAddon, loadSettings, needsSetup, probeAddon, saveSettings, servedViaIngress, sessionExpired, type AddonStatus, type ConnSettings, type Method } from "./connection";
 import type { DemoHome } from "./demo";
 import type { Area, DeviceInfo, EntityMeta, RegEntity } from "./types";
 import { EMPTY_CONFIG, loadConfig, resolveMapping, resolveRooms, type JotunConfig, type Mapping, type MappingSource, type RoomConfig } from "../config";
@@ -38,6 +38,10 @@ interface HassCtx {
   callService: (domain: string, service: string, data?: Record<string, unknown>) => Promise<void>;
   notify: (text: string, tone?: Toast["tone"]) => void;
   ws: <T>(msg: Record<string, unknown>) => Promise<T>;
+  /** Laufende Nachrichten (z. B. mqtt/subscribe); überlebt eine Neuverbindung. Liefert das Abmelden. */
+  subscribe: <T>(msg: Record<string, unknown>, cb: (ev: T) => void) => Promise<() => void>;
+  /** Automationen aus automations.yaml. GET einer Paket-Automation scheitert mit status 404. */
+  automationApi: <T>(method: Method, id: string, body?: unknown) => Promise<T>;
   refreshRegistry: () => Promise<void>;
   setOverride: (slot: string, entityId: string | null) => Promise<void>;
   applySettings: (s: ConnSettings | null) => void;
@@ -149,6 +153,23 @@ export function HassProvider({ children }: { children: ReactNode }) {
     if (!conn.current) return Promise.reject(new Error("Nicht mit Home Assistant verbunden"));
     return conn.current.sendMessagePromise<T>(msg as { type: string });
   }, []);
+
+  const subscribe = useCallback(async <T,>(msg: Record<string, unknown>, cb: (ev: T) => void): Promise<() => void> => {
+    if (demo.current) return demo.current.subscribe<T>(msg, cb);
+    if (!conn.current) throw new Error("Nicht mit Home Assistant verbunden");
+    const off = await conn.current.subscribeMessage<T>(cb, msg as { type: string });
+    return () => void off().catch(() => undefined);
+  }, []);
+
+  const automationApi = useCallback(
+    async <T,>(method: Method, id: string, body?: unknown): Promise<T> => {
+      if (demo.current) return demo.current.automation(method, id, body as Record<string, unknown>) as T;
+      if (addon || servedViaIngress()) return addonApi<T>(`automation/${id}`, body, method);
+      if (!conn.current) throw new Error("Nicht mit Home Assistant verbunden");
+      return coreApi<T>(conn.current, `config/automation/config/${id}`, method, body);
+    },
+    [addon],
+  );
 
   const refreshRegistry = useCallback(async () => {
     try {
@@ -442,9 +463,9 @@ export function HassProvider({ children }: { children: ReactNode }) {
   const value = useMemo<HassCtx>(
     () => ({
       status, error, ready, settings, isDemo: settings.mode === "demo", addon, refreshAddon, addonApi, areas, devices, meta, infos, registryAvailable, config,
-      mapping, mappingSource: source, overrides, rooms, areaName, callService, notify, ws, refreshRegistry, setOverride, applySettings,
+      mapping, mappingSource: source, overrides, rooms, areaName, callService, notify, ws, subscribe, automationApi, refreshRegistry, setOverride, applySettings,
     }),
-    [status, error, ready, settings, addon, refreshAddon, areas, devices, meta, infos, registryAvailable, config, mapping, source, overrides, rooms, areaName, callService, notify, ws, refreshRegistry, setOverride, applySettings],
+    [status, error, ready, settings, addon, refreshAddon, areas, devices, meta, infos, registryAvailable, config, mapping, source, overrides, rooms, areaName, callService, notify, ws, subscribe, automationApi, refreshRegistry, setOverride, applySettings],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

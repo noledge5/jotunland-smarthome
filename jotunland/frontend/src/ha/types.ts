@@ -10,6 +10,8 @@ export interface DeviceInfo {
   manufacturer?: string | null;
   model?: string | null;
   area_id?: string | null;
+  /** z. B. ["mqtt", "zigbee2mqtt_0x00124b…"] */
+  identifiers?: [string, string][];
 }
 
 /** Eintrag aus der Entitäten-Registry (nur die Felder, die wir brauchen) */

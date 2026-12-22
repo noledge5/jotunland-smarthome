@@ -78,7 +78,9 @@ Entscheidungen dazu:
 
 - Zwei Gruppen, Mo – Fr und Sa + So. Feiertage zählen als normaler Wochentag.
 - Eine Heizzeit gehört zu dem Tag, an dem sie beginnt. Dieselbe Regel steht dreimal: im Paket für den Heizplan und
-  für `binary_sensor.jotunland_heizzeit`, in der Oberfläche für die Demo (`heatingAt` in `roomPlan.ts`).
+  für `binary_sensor.jotunland_heizzeit`, in der Oberfläche (`heatingAt` in `roomPlan.ts`) für „was als Nächstes kommt“ und die Demo.
+- Boost beenden heißt: Skript anhalten **und** `jotunland_heizzeiten` auslösen, sonst bleibt es bis zum nächsten
+  Wechsel zu warm. Favoriten liegen je HA-Benutzer in den Benutzerdaten (`jotunland_favoriten`).
 
 ## Merkzettel
 

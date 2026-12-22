@@ -1,7 +1,7 @@
 import type { HassEntities } from "home-assistant-js-websocket";
 import { describe, expect, it } from "vitest";
 import packageYaml from "../../../homeassistant/packages/jotunland.yaml?raw";
-import { heatingAt, HOUSE, HOUSE_IDS, HOUSE_WEEKEND, houseText, houseValue, missingWeekend, weekendIdsOf, type Span, MANUAL, missingHelpers, modeOf, OWN, planIdsOf } from "../roomPlan";
+import { boostUntil, BOOST, comingUp, heatingAt, nextChange, whenText, HOUSE, HOUSE_IDS, HOUSE_WEEKEND, houseText, houseValue, missingWeekend, weekendIdsOf, type Span, MANUAL, missingHelpers, modeOf, OWN, planIdsOf } from "../roomPlan";
 
 const states = (x: Record<string, string>) => Object.fromEntries(Object.entries(x).map(([entity_id, state]) => [entity_id, { entity_id, state, attributes: {} }])) as unknown as HassEntities;
 const ids = planIdsOf("climate.bad");
@@ -61,5 +61,41 @@ describe("Heizzeiten am Wochenende", () => {
     const t = (n: number) => `${n} °C`;
     expect(houseText(states(s), t)).toBe("21 °C von 06:00 bis 22:00 Uhr, am Wochenende 08:00 bis 23:00 Uhr, sonst 18 °C");
     expect(houseText(states({ ...s, [HOUSE_WEEKEND.an]: "off" }), t)).toBe("21 °C von 06:00 bis 22:00 Uhr, sonst 18 °C");
+  });
+});
+
+describe("Nächster Wechsel", () => {
+  it("stimmt mit dem Nachsehen Minute für Minute überein", () => {
+    const spans: Span[] = [["06:00:00", "22:00:00"], ["17:00:00", "01:00:00"], ["08:00:00", "08:00:00"], ["00:00:00", "23:59:00"]];
+    for (const week of spans)
+      for (const weekend of [undefined, ...spans])
+        for (let h = 0; h < 7 * 24; h += 5) {
+          const d = new Date(2026, 11, 21, h, 30);
+          const now = heatingAt(d, week, weekend).komfort;
+          let brute: Date | undefined;
+          for (let m = 1; m <= 7 * 1440 && !brute; m++) {
+            const x = new Date(2026, 11, 21, h, 30 + m);
+            if (heatingAt(x, week, weekend).komfort !== now) brute = x;
+          }
+          expect(nextChange(d, week, weekend)?.at).toEqual(brute);
+        }
+  });
+  it("sagt nichts voraus, wenn der Plan nicht gilt", () => {
+    const base = { "sensor.jotunland_heizplan": "aktiv", [HOUSE_IDS.start]: "06:00:00", [HOUSE_IDS.ende]: "22:00:00", [HOUSE_IDS.komfort]: "21", [HOUSE_IDS.absenkung]: "18" };
+    const d = new Date(2026, 11, 23, 12);
+    expect(comingUp(states(base), d)).toEqual({ at: new Date(2026, 11, 23, 22), komfort: false, soll: 18 });
+    expect(comingUp(states({ ...base, "input_boolean.jotunland_abwesend": "on" }), d)).toBeUndefined();
+    expect(comingUp(states({ ...base, "input_boolean.jotunland_sommerbetrieb": "on" }), d)).toBeUndefined();
+    expect(comingUp(states({ ...base, [HOUSE_IDS.ende]: "unavailable" }), d)).toBeUndefined();
+    expect(comingUp(states({ ...base, [planIdsOf("climate.bad").modus]: MANUAL }), d, "climate.bad")).toBeUndefined();
+  });
+  it("nennt den Tag, wenn es nicht heute ist", () => {
+    const d = new Date(2026, 11, 25, 23);
+    expect([new Date(2026, 11, 25, 23, 30), new Date(2026, 11, 26, 8), new Date(2026, 11, 28, 6)].map((x) => whenText(x, d))).toEqual(["um 23:30 Uhr", "morgen um 08:00 Uhr", "Montag um 06:00 Uhr"]);
+  });
+  it("kennt das Ende des Boosts nur, solange er läuft", () => {
+    const b = (state: string) => ({ [BOOST]: { state, attributes: { last_triggered: "2026-12-23T10:00:00+00:00" } } }) as never;
+    expect(boostUntil(b("on"))?.toISOString()).toBe("2026-12-23T11:00:00.000Z");
+    expect(boostUntil(b("off"))).toBeUndefined();
   });
 });

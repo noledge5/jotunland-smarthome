@@ -34,6 +34,8 @@ Mehr ist nicht zu tun.
   Heizkörper, die gerade heizen. Eigene Temperaturen und Zeiten je Heizkörper:
   Heizung → Raum antippen → Heizplan. Samstag und Sonntag
   können andere Zeiten haben: „Am Wochenende andere Zeiten“.
+- **Favoriten**: Haus → „Favoriten wählen“, oder den Stern im Blatt eines Geräts antippen. Gilt je Benutzer
+  auf allen Geräten.
 - **Fenster offen → Heizung aus:** pro Raum mit Fensterkontakt automatisch
   angelegt, danach wird der vorige Zustand wiederhergestellt.
 - **Sommerbetrieb:** Heizkörper aus, Warmwasser macht der AC THOR; im Herbst

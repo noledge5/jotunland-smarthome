@@ -1,4 +1,4 @@
-import { heatingAt, HOUSE_IDS, HOUSE_WEEKEND, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry, weekendIdsOf, type Span } from "../roomPlan";
+import { BOOST, heatingAt, HOUSE_IDS, HOUSE_WEEKEND, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry, weekendIdsOf, type Span } from "../roomPlan";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import type { Area, DeviceInfo, RegEntity } from "./types";
 
@@ -449,7 +449,10 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
         if (!cur) continue;
         const d = id.split(".")[0];
         if (service === "toggle") set(id, cur.state === "on" ? "off" : "on");
-        else if (service === "turn_on" && d === "script") {
+        else if (id === BOOST && service === "turn_on") {
+          set(id, "on", { last_triggered: now() });
+          for (const [c, p] of Object.entries(states["sensor.jotunland_heizplan"].attributes.plan as Record<string, PlanEntry>)) if (states[c].state !== "off") set(c, undefined, { temperature: p.warm + 2 });
+        } else if (service === "turn_on" && d === "script") {
           set(id, "on");
           window.setTimeout(() => {
             set(id, "off");
@@ -464,6 +467,7 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
         else if (service === "turn_off") set(id, "off");
         else if (service === "trigger") {
           set(id, undefined, { last_triggered: now() });
+          if (cur.attributes.id === "jotunland_heizzeiten") for (const [c, p] of Object.entries(states["sensor.jotunland_heizplan"].attributes.plan as Record<string, PlanEntry>)) if (states[c].state !== "off") set(c, undefined, { temperature: p.soll });
           // Raumfühler: die echte Automation überträgt den Wert und stellt das Thermostat um
           if (String(cur.attributes.id).startsWith("jotunland_raumfuehler_")) window.setTimeout(() => {
             set("number.wohnzimmer_external_temperature_input", states["sensor.wohnzimmer_temperatur"].state);

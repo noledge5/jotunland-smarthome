@@ -1,24 +1,25 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
 import { Flame, History, House, Lightbulb, LoaderCircle, Menu, Settings, Workflow, X, Zap, type LucideIcon } from "lucide-react";
 import { dismissToast, HassProvider, useHass, useToasts } from "./ha/HassContext";
 import { reloadAll, servedViaIngress } from "./ha/connection";
+import { load, serverVersion } from "./load";
 import { AskHost, Guard, Skeleton } from "./components/ui";
 import { sheetStore } from "./components/sheets";
 import { Overview } from "./views/Overview";
 
 // Die Startseite ist sofort da, alles andere wird nachgeladen (und im Leerlauf schon vorgeholt)
-const loadHeating = () => import("./views/Heating");
-const loadEnergy = () => import("./views/Energy");
-const loadDevices = () => import("./views/Devices");
-const loadSheets = () => import("./components/EntitySheet");
+const loadHeating = () => load(() => import("./views/Heating"));
+const loadEnergy = () => load(() => import("./views/Energy"));
+const loadDevices = () => load(() => import("./views/Devices"));
+const loadSheets = () => load(() => import("./components/EntitySheet"));
 const Heating = lazy(() => loadHeating().then((m) => ({ default: m.Heating })));
 const Energy = lazy(() => loadEnergy().then((m) => ({ default: m.Energy })));
 const Devices = lazy(() => loadDevices().then((m) => ({ default: m.Devices })));
-const Automations = lazy(() => import("./views/Automations").then((m) => ({ default: m.Automations })));
-const Setup = lazy(() => import("./views/Setup").then((m) => ({ default: m.Setup })));
-const HistoryView = lazy(() => import("./views/History").then((m) => ({ default: m.History })));
-const More = lazy(() => import("./views/More").then((m) => ({ default: m.More })));
-const Connect = lazy(() => import("./views/Connect").then((m) => ({ default: m.Connect })));
+const Automations = lazy(() => load(() => import("./views/Automations")).then((m) => ({ default: m.Automations })));
+const Setup = lazy(() => load(() => import("./views/Setup")).then((m) => ({ default: m.Setup })));
+const HistoryView = lazy(() => load(() => import("./views/History")).then((m) => ({ default: m.History })));
+const More = lazy(() => load(() => import("./views/More")).then((m) => ({ default: m.More })));
+const Connect = lazy(() => load(() => import("./views/Connect")).then((m) => ({ default: m.Connect })));
 const SheetHost = lazy(loadSheets);
 
 interface Route {
@@ -123,6 +124,15 @@ function Shell() {
   const [editConn, setEditConn] = useState(false);
   useEffect(() => setEditConn(false), [settings]);
   const lost = useLate(status === "reconnecting", 1500);
+  // Nach einem Abbruch kann ein Update dahinterstecken: die offene Seite läuft dann noch mit der alten Version
+  const [outdated, setOutdated] = useState(false);
+  const wasLost = useRef(false);
+  useEffect(() => {
+    if (status === "reconnecting") wasLost.current = true;
+    if (status !== "connected" || !wasLost.current) return;
+    wasLost.current = false;
+    void serverVersion().then((v) => v !== "weg" && setOutdated(v === "neu"));
+  }, [status]);
   useEffect(() => {
     if (!ready) return;
     const t = window.setTimeout(() => void Promise.allSettled([loadHeating(), loadEnergy(), loadDevices(), loadSheets()]), 1200);
@@ -167,6 +177,12 @@ function Shell() {
         )}
         {lost && ready && (
           <div className="notice warn" role="status"><LoaderCircle size={18} className="spin" /><span>Verbindung unterbrochen – die Werte sind nicht aktuell. Verbinde neu …</span></div>
+        )}
+        {outdated && (
+          <div className="notice" role="status">
+            <span>Jotunland wurde aktualisiert.</span>
+            <button type="button" className="btn small" onClick={() => window.location.reload()}>Neu laden</button>
+          </div>
         )}
         {ready ? (
           <Guard key={current.path} name={current.label}>

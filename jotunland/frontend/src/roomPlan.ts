@@ -104,6 +104,47 @@ export function heatingAt(d: Date, week: Span, weekend?: Span): { komfort: boole
   return { komfort: today[0] === today[1] || (today[0] <= t && (t < today[1] || today[0] > today[1])), span: today };
 }
 
+/** Nächster Wechsel zwischen Komfort und Absenkung; keiner, wenn es immer gleich bleibt */
+export function nextChange(d: Date, week: Span, weekend?: Span): { at: Date; komfort: boolean } | undefined {
+  const now = heatingAt(d, week, weekend).komfort;
+  const times = [...new Set(["00:00:00", ...week, ...(weekend ?? [])])].sort();
+  for (let day = 0; day <= 7; day++)
+    for (const t of times) {
+      const [h, m, s] = t.split(":").map(Number);
+      const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() + day, h, m, s || 0);
+      if (at > d && heatingAt(at, week, weekend).komfort !== now) return { at, komfort: !now };
+    }
+}
+
+/** Was der Heizplan für diesen Heizkörper (ohne Angabe: fürs Haus) als Nächstes tut */
+export function comingUp(s: HassEntities, d: Date, climate?: string): { at: Date; komfort: boolean; soll: number } | undefined {
+  const mode = climate ? modeOf(s, climate) : HOUSE;
+  if (mode === MANUAL || !s[PLAN_SENSOR] || s["input_boolean.jotunland_abwesend"]?.state === "on" || s["input_boolean.jotunland_sommerbetrieb"]?.state === "on") return;
+  const own = mode === OWN, ids = own ? planIdsOf(climate!) : HOUSE_IDS, we = own ? weekendIdsOf(climate!) : HOUSE_WEEKEND;
+  const span = (x: { start: string; ende: string }): Span | undefined => {
+    const v: Span = [s[x.start]?.state ?? "", s[x.ende]?.state ?? ""];
+    return v.every((t) => t.includes(":")) ? v : undefined;
+  };
+  const week = span(ids);
+  const next = week && nextChange(d, week, s[we.an]?.state === "on" ? span(we) : undefined);
+  const soll = next && Number(s[next.komfort ? ids.komfort : ids.absenkung]?.state);
+  return next && Number.isFinite(soll) ? { ...next, soll: soll! } : undefined;
+}
+
+/** „um 22:00 Uhr“, „morgen um 06:00 Uhr“, „Samstag um 08:00 Uhr“ */
+export function whenText(at: Date, now: Date): string {
+  const days = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
+  const day = days === 0 ? "" : days === 1 ? "morgen " : `${at.toLocaleDateString("de-DE", { weekday: "long" })} `;
+  return `${day}um ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")} Uhr`;
+}
+
+export const BOOST = "script.jotunland_heizung_boost";
+/** Bis wann „Heizung Boost 1 h“ noch läuft */
+export function boostUntil(s: HassEntities): Date | undefined {
+  const b = s[BOOST], t = Date.parse(String(b?.attributes.last_triggered));
+  return b?.state === "on" && t ? new Date(t + 3_600_000) : undefined;
+}
+
 /** Startwerte: was bisher fürs Haus galt */
 export function houseValue(s: HassEntities, v: PlanValue): number | string {
   const e = s[HOUSE_IDS[v]];

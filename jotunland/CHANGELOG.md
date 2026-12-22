@@ -9,6 +9,19 @@ sonst fehlt der Schalter)
 - Dasselbe je Heizkörper mit eigenem Heizplan. Ohne diesen Schalter gelten seine Zeiten weiter an allen Tagen
 - Eine Heizzeit gehört zu dem Tag, an dem sie beginnt: Geht sie am Freitag bis 1 Uhr, läuft sie auch am
   Samstagmorgen bis 1 Uhr zu Ende
+- **Favoriten auf der Startseite**: Licht, Rollladen, Steckdose oder Messwert anheften und direkt schalten.
+  Auswählen über „Favoriten wählen“ oder den Stern im Blatt eines Geräts, Reihenfolge änderbar. Gespeichert je
+  Benutzer in Home Assistant, also auf Handy und Rechner gleich
+- **Was als Nächstes kommt**: Heizung und Raumblatt sagen, wann der Heizplan wechselt und auf welche Temperatur
+- **Boost beenden**: läuft er, zeigt die Startseite die Restzeit; Antippen stellt den Heizplan sofort wieder her
+- Alle Lichter aus direkt auf der Startseite, mit „Rückgängig“; Schnellaktionen als Kacheln, weiter oben
+- Stellschrauben in sinnvoller Reihenfolge statt alphabetisch
+- Verlauf nach Mitternacht leer? Ein Knopf zeigt auch gestern
+- Behoben: War das Add-on kurz weg, während die Oberfläche eine Seite nachlud (etwa bei einem Update), landete sie
+  auf der Fehlerseite des Browsers. Jetzt wartet sie und macht von selbst weiter
+- Nach einem Update zeigt eine noch offene Seite „Jotunland wurde aktualisiert“ mit „Neu laden“
+- Das Add-on stoppt sofort statt auf offene Verbindungen zu warten – Updates und Neustarts gehen schneller
+- Bessere Kontraste, größere Schrift im Energiefluss und an den Achsen, Gründe der Regelungen nicht mehr abgeschnitten
 
 ## 1.4.0
 Taster und Fernbedienungen (Paket-Version bleibt 10 – keine Neuinstallation nötig)

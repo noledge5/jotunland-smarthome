@@ -2,12 +2,13 @@ import { CalendarClock, Thermometer } from "lucide-react";
 import { useHass } from "../ha/HassContext";
 import { useStates } from "../ha/store";
 import { Card, Empty, Guard } from "../components/ui";
+import { fmtTemp } from "../format";
 import { HelperControl, RoomCard } from "../components/controls";
 import { HeatingTimes } from "../components/DayBand";
 import { AcThorCard, PelletCard } from "../components/systems";
-import { StatusLine } from "../components/feedback";
+import { StatusLine, useMinute } from "../components/feedback";
 import { openRoom } from "../components/sheets";
-import { HOUSE, modeOf, OWN } from "../roomPlan";
+import { boostUntil, comingUp, HOUSE, modeOf, OWN, whenText } from "../roomPlan";
 
 const HEATING_HELPERS = [
   "input_number.jotunland_komfort_temperatur",
@@ -23,12 +24,19 @@ export function Heating() {
     const n = rooms.filter((r) => s[r.climate]?.attributes.hvac_action === "heating" && s[r.climate].state !== "off").length;
     return !rooms.length ? "" : n === 0 ? "Kein Raum heizt gerade" : `${n} von ${rooms.length} Räumen ${n === 1 ? "heizt" : "heizen"} gerade`;
   });
+  useMinute();
+  const next = useStates((s) => {
+    const now = new Date(), boost = boostUntil(s);
+    if (boost) return `Boost bis ${whenText(boost, now).replace("um ", "")}`;
+    const n = rooms.some((r) => modeOf(s, r.climate) === HOUSE) ? comingUp(s, now) : undefined;
+    return n ? `${whenText(n.at, now).replace(/^./, (c) => c.toUpperCase())} ${n.komfort ? "wärmer" : "kühler"}: ${fmtTemp(n.soll)}` : "";
+  });
   return (
     <div className="view">
       <header className="view-head">
         <div>
           <h1>Heizung</h1>
-          {summary && <p className="sub">{summary}</p>}
+          {(summary || next) && <p className="sub">{[summary, next].filter(Boolean).join(" · ")}</p>}
         </div>
       </header>
       <Guard name="Räume">

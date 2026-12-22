@@ -1,12 +1,13 @@
 import { lazy, memo, useDeferredValue, useMemo, useState } from "react";
 import { Plus, Search } from "lucide-react";
+import { load } from "../load";
 import { useHass } from "../ha/HassContext";
 import { Empty, Segments, Tip } from "../components/ui";
 import { EntityTile, isDimmable, LightsOff } from "../components/controls";
 import { norm } from "../format";
 import type { EntityInfo } from "../discovery";
 
-const NewDevice = lazy(() => import("./NewDevice").then((m) => ({ default: m.NewDevice })));
+const NewDevice = lazy(() => load(() => import("./NewDevice")).then((m) => ({ default: m.NewDevice })));
 
 const CONTROLS = ["light", "switch", "cover", "fan", "lock", "climate", "media_player"];
 const SENSORS = ["sensor", "binary_sensor"];

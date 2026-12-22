@@ -2,9 +2,10 @@ import { useState } from "react";
 import { errorText, useHass } from "../ha/HassContext";
 import { store, until, useEntityById, useStates } from "../ha/store";
 import { fmtTemp, name } from "../format";
-import { HOUSE, HOUSE_WEEKEND, houseText, houseValue, MANUAL, missingHelpers, missingWeekend, modeOf, MODES, OWN, PLAN_LABEL, PLAN_SENSOR, planIdsOf, planOf, weekendIdsOf, type NewHelper, type PlanValue } from "../roomPlan";
+import { comingUp, HOUSE, HOUSE_WEEKEND, houseText, houseValue, MANUAL, missingHelpers, missingWeekend, modeOf, MODES, OWN, PLAN_LABEL, PLAN_SENSOR, planIdsOf, planOf, weekendIdsOf, whenText, type NewHelper, type PlanValue } from "../roomPlan";
 import { HelperControl } from "./controls";
 import { HeatingTimes } from "./DayBand";
+import { useMinute } from "./feedback";
 import { Segments } from "./ui";
 
 /** Heizplan eines Heizkörpers: Werte fürs ganze Haus, eigene, oder gar keiner */
@@ -15,6 +16,12 @@ export function RoomPlan({ climate }: { climate: string }) {
   const mode = useStates((s) => modeOf(s, climate));
   const plan = useStates((s) => planOf(s, climate));
   const away = useEntityById("input_boolean.jotunland_abwesend")?.state === "on";
+  useMinute();
+  const next = useStates((s) => {
+    const now = new Date(), n = comingUp(s, now, climate);
+    // An der Minutengrenze rechnet Home Assistant noch: erst wieder zeigen, wenn beide dasselbe sagen
+    return n && planOf(s, climate)?.komfort !== n.komfort ? `, ${whenText(n.at, now)} dann ${fmtTemp(n.soll)}` : "";
+  });
   const house = useStates((s) => houseText(s, fmtTemp));
   const [target, setTarget] = useState<string>();
   const [weekendBusy, setWeekendBusy] = useState(false);
@@ -97,7 +104,7 @@ export function RoomPlan({ climate }: { climate: string }) {
               {odd && <p className="hint bad">Die Absenktemperatur liegt über der Komforttemperatur.</p>}
             </>
           )}
-          {plan && <p className="hint" role="status">Gerade gilt: {plan.komfort ? "Komforttemperatur" : "Absenktemperatur"} {fmtTemp(plan.soll)}{away ? " (abwesend)" : ""}. Von Hand Verstelltes bleibt bis zum nächsten Wechsel.</p>}
+          {plan && <p className="hint" role="status">Gerade gilt: {plan.komfort ? "Komforttemperatur" : "Absenktemperatur"} {fmtTemp(plan.soll)}{away ? " (abwesend)" : ""}{next}. Von Hand Verstelltes bleibt bis {next ? "dahin" : "zum nächsten Wechsel"}.</p>}
           {err && <p className="hint bad" role="alert">{err}</p>}
         </>
       )}

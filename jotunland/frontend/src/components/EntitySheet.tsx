@@ -1,3 +1,4 @@
+import { FavoriteButton } from "./Favorites";
 import { RoomPlan } from "./RoomPlan";
 import { useEffect, useMemo, useState } from "react";
 import { BatteryMedium, Car, Droplets, Flame, Pencil, Thermometer } from "lucide-react";
@@ -232,7 +233,10 @@ function EntitySheet({ id }: { id: string }) {
       ) : (
         <div className="sheet-meta">
           <code>{id}</code>
-          <button type="button" className="btn small" onClick={() => setEdit(true)}><Pencil size={14} /> Name und Raum</button>
+          <div className="btn-row">
+            <FavoriteButton id={id} />
+            <button type="button" className="btn small" onClick={() => setEdit(true)}><Pencil size={14} /> Name und Raum</button>
+          </div>
         </div>
       )}
     </Sheet>

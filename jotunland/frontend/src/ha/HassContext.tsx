@@ -5,7 +5,7 @@ import type { DemoHome } from "./demo";
 import type { Area, DeviceInfo, EntityMeta, RegEntity } from "./types";
 import { EMPTY_CONFIG, loadConfig, resolveMapping, resolveRooms, type JotunConfig, type Mapping, type MappingSource, type RoomConfig } from "../config";
 import { buildInfos, type EntityInfo } from "../discovery";
-import { createStore, onReset, store, useEntityById, useShape } from "./store";
+import { createStore, deviceNames, onReset, store, useEntityById, useShape } from "./store";
 
 export type Status = "setup" | "connecting" | "connected" | "reconnecting" | "error";
 
@@ -182,6 +182,8 @@ export function HassProvider({ children }: { children: ReactNode }) {
       ]);
       setAreas([...a].sort((x, y) => x.name.localeCompare(y.name, "de")));
       setRegEntities(e);
+      deviceNames.clear();
+      for (const x of d) deviceNames.set(x.id, x.name_by_user || x.name || "Gerät ohne Namen");
       setDevices(Object.fromEntries(d.map((x) => [x.id, x])));
       setRegistryAvailable(true);
     } catch (err) {

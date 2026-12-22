@@ -1,5 +1,7 @@
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import { fmtNum, name } from "./format";
+import { deviceNames } from "./ha/store";
+import { PRESS_KEYS, pressLabel, type Press } from "./buttons";
 
 /* ------------------------------------------------------------------------- *
  * Baukasten „Wenn → Nur wenn → Dann“. Gespeichert wird eine normale
@@ -14,6 +16,8 @@ export type Trigger =
   | { k: "state"; entity: string; to: string; min: number }
   | { k: "number"; entity: string; op: Op; value: number; min: number }
   | { k: "time"; at: string }
+  /** Taster oder Fernbedienung; press leer = Taste noch nicht gewählt */
+  | { k: "button"; device: string; press: Press }
   /** offset in Minuten, negativ = vorher */
   | { k: "sun"; event: "sunrise" | "sunset"; offset: number };
 export type Cond =
@@ -64,13 +68,14 @@ export interface Service {
 }
 const ON: Service = { service: "turn_on", label: "Einschalten", verb: "einschalten" };
 const OFF: Service = { service: "turn_off", label: "Ausschalten", verb: "ausschalten" };
+const TOGGLE: Service = { service: "toggle", label: "Umschalten", verb: "umschalten" };
 const PICK: Service = { service: "select_option", label: "Auswählen", verb: "auf", field: { key: "option", label: "Einstellung", options: true } };
 
 export const SERVICES: Record<string, Service[]> = {
-  light: [{ ...ON, field: { key: "brightness_pct", label: "Helligkeit", unit: "%", min: 1, max: 100, step: 1, start: 60, optional: true } }, OFF],
-  switch: [ON, OFF],
-  input_boolean: [ON, OFF],
-  fan: [ON, OFF],
+  light: [{ ...ON, field: { key: "brightness_pct", label: "Helligkeit", unit: "%", min: 1, max: 100, step: 1, start: 60, optional: true } }, OFF, TOGGLE],
+  switch: [ON, OFF, TOGGLE],
+  input_boolean: [ON, OFF, TOGGLE],
+  fan: [ON, OFF, TOGGLE],
   climate: [
     { service: "set_temperature", label: "Temperatur", verb: "auf", field: { key: "temperature", label: "Solltemperatur", unit: "°C", min: 5, max: 30, step: 0.5, start: 20 } },
     { service: "set_hvac_mode", label: "Aus", verb: "ausschalten", fixed: { hvac_mode: "off" } },
@@ -143,6 +148,11 @@ export function describeTrigger(t: Trigger, s: HassEntities): string {
       const at = t.event === "sunset" ? "Sonnenuntergang" : "Sonnenaufgang";
       return t.offset ? `${minutes(Math.abs(t.offset))} ${t.offset < 0 ? "vor" : "nach"} ${at}` : `Bei ${at}`;
     }
+    case "button": {
+      if (!t.device) return "Taster wählen";
+      const label = pressLabel(t.press);
+      return `${deviceNames.get(t.device) ?? "Unbekannter Taster"}: ${!t.press.type ? "Taste wählen" : /^(Kurz|Lange|Doppelt|Dreimal|Viermal|Drücken|Loslassen|Nach) ?/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label}`;
+    }
     case "state": {
       if (!t.entity) return "Gerät wählen";
       const w = stateWords(s[t.entity], t.entity)[t.to];
@@ -201,6 +211,7 @@ export function complete(x: Step): boolean {
     case "state": return !!x.entity && !!x.to;
     case "number": return !!x.entity && Number.isFinite(x.value);
     case "time": return "at" in x ? /^\d\d:\d\d$/.test(x.at) : /^\d\d:\d\d$/.test(x.from) && /^\d\d:\d\d$/.test(x.to) && x.from !== x.to;
+    case "button": return !!x.device && !!x.press.type;
     case "days": return x.days.length > 0;
     case "notify": return !!x.message.trim();
     case "wait": return x.min > 0;
@@ -229,6 +240,7 @@ const buildTrigger = (t: Trigger): Config => {
     case "state": return { trigger: "state", entity_id: t.entity, not_from: OFFLINE, to: t.to, ...(t.min ? { for: hms(t.min) } : {}) };
     case "number": return { trigger: "numeric_state", entity_id: t.entity, ...attr(t.entity), [t.op]: t.value, ...(t.min ? { for: hms(t.min) } : {}) };
     case "time": return { trigger: "time", at: `${t.at}:00` };
+    case "button": return { trigger: "device", device_id: t.device, ...t.press };
     case "sun": return { trigger: "sun", event: t.event, ...(t.offset ? { offset: hms(t.offset) } : {}) };
   }
 };
@@ -342,6 +354,11 @@ function parseTrigger(o: unknown): Trigger[] {
     return number(t).map((entity) => ({ k: "number", entity, op, value: toNumber(t[op]), min: toMin(t.for) }));
   }
   if (kind === "time") return list(only(o, ["trigger", "platform", "at"]).at).map((at) => ({ k: "time", at: toClock(at) }));
+  if (kind === "device") {
+    const { trigger: _t, platform: _p, device_id, enabled: _e, metadata: _m, ...press } = only(o, ["trigger", "platform", "device_id", ...PRESS_KEYS]);
+    if (!press.domain || !press.type || !Object.values(press).every((v) => typeof v === "string" || typeof v === "number")) fail();
+    return [{ k: "button", device: toText(device_id), press: press as Press }];
+  }
   if (kind === "sun") {
     const t = only(o, ["trigger", "platform", "event", "offset"]);
     return [{ k: "sun", event: t.event === "sunset" || t.event === "sunrise" ? t.event : fail(), offset: toMin(t.offset) }];

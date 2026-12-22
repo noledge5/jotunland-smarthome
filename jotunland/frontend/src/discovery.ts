@@ -233,6 +233,8 @@ export function classify(infos: EntityInfo[], vendorText: string): Kind {
   if (has("switch") && (has("sensor", ["power", "energy"]) || /\bplug\b|steckdose|\bsocket\b|\boutlet\b/.test(v))) return "plug";
   if (has("switch")) return "switch";
   if (has("event") || infos.some((i) => /action|click/.test(i.id))) return "remote";
+  // Zigbee2MQTT zeigt bei Tastern nur die Batterie – dann hilft die Modellbezeichnung
+  if (/\bbutton|\bremote\b|wireless (mini |wall |light )*switch|dimmer switch|\bknob\b|fernbedien|\btaster/.test(v)) return "remote";
   if (has("sensor", ["temperature"]) || has("sensor", ["humidity"])) return "climate_sensor";
   return "other";
 }

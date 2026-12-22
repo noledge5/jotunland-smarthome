@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp, Bell, ChevronLeft, ChevronRight, DoorOpen, ExternalLink, Flame, Lightbulb, LoaderCircle, Moon, PencilLine, Plus, Save, Sparkles, Sun, Thermometer, Trash2, TriangleAlert, type LucideIcon,
+  ArrowUp, Bell, ChevronLeft, ChevronRight, DoorOpen, ExternalLink, Flame, Lightbulb, LoaderCircle, Moon, PencilLine, Plus, Pointer, Save, Sparkles, Sun, Thermometer, Trash2, TriangleAlert, type LucideIcon,
 } from "lucide-react";
 import { errorText, useHass } from "../ha/HassContext";
 import { openHomeAssistant } from "../ha/connection";
@@ -29,6 +29,7 @@ const pick: Action = { k: "do", entity: "", service: "" };
 const RECIPES: Recipe[] = [
   { icon: Sun, title: "Sonnenstrom nutzen", text: "Gerät einschalten, wenn genug PV-Überschuss da ist", needs: (id) => id === SURPLUS, model: { triggers: [{ k: "number", entity: SURPLUS, op: "above", value: 1500, min: 10 }], actions: [pick] } },
   { icon: Lightbulb, title: "Licht am Abend", text: "Bei Sonnenuntergang einschalten", needs: (id) => id.startsWith("light."), model: { triggers: [{ k: "sun", event: "sunset", offset: 0 }], actions: [pick] } },
+  { icon: Pointer, title: "Taster belegen", text: "Drücken schaltet ein Licht oder Gerät um", model: { triggers: [{ k: "button", device: "", press: {} }], actions: [pick] } },
   { icon: Moon, title: "Licht bei Bewegung", text: "Nur wenn es dunkel ist", needs: (_, dc) => ["motion", "occupancy", "presence"].includes(dc), model: { triggers: [{ k: "state", entity: "", to: "on", min: 0 }], conditions: [{ k: "dark", dark: true }], actions: [pick] } },
   { icon: DoorOpen, title: "Fenster vergessen", text: "Meldung, wenn ein Fenster zu lange offen steht", needs: (_, dc) => ["window", "door", "opening"].includes(dc), model: { triggers: [{ k: "state", entity: "", to: "on", min: 15 }], actions: [{ k: "notify", title: "Fenster", message: "Ein Fenster steht seit 15 Minuten offen." }] } },
   { icon: Flame, title: "Raum absenken", text: "Einen Raum zu einer festen Zeit kühler stellen", needs: (id) => id.startsWith("climate."), model: { triggers: [{ k: "time", at: "20:00" }], actions: [pick] } },
@@ -184,6 +185,7 @@ function Editor({ initial, existing, raw }: { initial: Model; existing?: string;
           key={`${open.part}${open.i}`}
           part={open.part}
           value={steps[open.i]}
+          toggle={m.triggers.length > 0 && m.triggers.every((t) => t.k === "button")}
           onClose={() => setOpen(undefined)}
           onDone={(x) => (setPart(open.part, open.i < 0 ? [...steps, x] : steps.map((y, i) => (i === open.i ? x : y))), setOpen(undefined))}
           onRemove={open.i < 0 ? undefined : () => (setPart(open.part, steps.filter((_, i) => i !== open.i)), setOpen(undefined))}

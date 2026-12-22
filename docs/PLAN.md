@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 22.12.2026 · Add-on 1.3.0 · Paket-Version 10
+Stand: 22.12.2026 · Add-on 1.4.0 · Paket-Version 10
 
 ## Stand heute
 
@@ -48,7 +48,7 @@ Entscheidungen dazu:
 
 1. **Mit echter Hardware prüfen:** getestet mit Home Assistant 2026.2 und einem nachgebauten Zigbee2MQTT.
    Erster echter Fall ist die Repeater-Steckdose.
-2. **Taster und Fernbedienungen als Auslöser.**
+2. **Dimmen durch Halten** (Halten macht heller, Loslassen stoppt). Bisher löst jede Taste einen einzelnen Schritt aus.
 
 ## Erledigt mit 1.2.0: Raumfühler für TRVZB
 
@@ -67,6 +67,12 @@ Entscheidungen dazu:
   Deshalb ändert „Neues Gerät“ die ID eines Thermostats mit eigenem Heizplan nicht. Wird sie in Home Assistant
   von Hand geändert, gilt wieder der Plan fürs Haus.
 - Geplant wird mit einem Zeitfenster pro Tag, gleich für alle Wochentage. Offen: Wochenende getrennt.
+
+## Erledigt mit 1.4.0: Taster und Fernbedienungen
+
+- Auslöser sind die Geräte-Auslöser von Home Assistant, nicht die Entitäten: Zigbee2MQTT 2 legt für Taster ohne
+  Zusatzeinstellung keine an. Auch ZHA, Hue und Shelly nutzen diese Form; geprüft ist nur Zigbee2MQTT (nachgebaut).
+- Im Haus gibt es laut Geräteliste noch keinen Taster.
 
 ## Merkzettel
 

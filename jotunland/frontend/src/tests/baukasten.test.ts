@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import { AWAY, build, complete, counterpart, describeAction, describeTrigger, LOG_NAME, MELDEN, parse, ready, suggestAlias, SURPLUS, type Model } from "../automation";
+import { isRelease, pressesOf, pressLabel } from "../buttons";
+import { deviceNames } from "../ha/store";
 import { ieeeOf, planIds, reduceJoined, slugify, type Joined } from "../zigbee";
 import { classify, type EntityInfo } from "../discovery";
 import { proposeName } from "../views/NewDevice";
@@ -27,6 +29,7 @@ const full: Model = {
     { k: "time", at: "06:30" },
     { k: "sun", event: "sunset", offset: -45 },
     { k: "state", entity: AWAY, to: "off", min: 0 },
+    { k: "button", device: "abc123", press: { domain: "mqtt", type: "action", subtype: "double" } },
   ],
   conditions: [
     { k: "time", from: "22:00", to: "06:00" },
@@ -84,6 +87,9 @@ describe("Baukasten", () => {
       { triggers: [{ trigger: "numeric_state", entity_id: "sensor.a", above: 1, below: 5 }] },
       { triggers: [{ trigger: "numeric_state", entity_id: "sensor.a", above: "input_number.x" }] },
       { triggers: [{ trigger: "mqtt", topic: "x" }] },
+      { triggers: [{ trigger: "device", device_id: "a", domain: "light", type: "turned_on", entity_id: "light.a" }] },
+      { triggers: [{ trigger: "device", device_id: "a", domain: "mqtt", type: "action", subtype: "single", for: "00:00:05" }] },
+      { triggers: [{ trigger: "device", device_id: "a", domain: "mqtt" }] },
       { conditions: [{ condition: "or", conditions: [] }] },
       { conditions: [{ condition: "state", entity_id: "light.a", state: ["on", "off"] }] },
       { conditions: ["{{ true }}"] },
@@ -126,6 +132,42 @@ describe("Baukasten", () => {
   });
 });
 
+describe("Taster", () => {
+  const press = (subtype: string, type = "action") => ({ domain: "mqtt", type, subtype });
+  it("benennt Tasten verständlich", () => {
+    const words: [string, string, string?][] = [
+      ["single", "Kurz drücken"], ["double", "Doppelt drücken"], ["long", "Lange halten"], ["hold", "Lange halten"], ["release", "Loslassen"],
+      ["on", "„Ein“ drücken"], ["off", "„Aus“ drücken"], ["toggle", "„Umschalten“ drücken"],
+      ["brightness_move_up", "„Heller“ lange halten"], ["brightness_up_click", "„Heller“ kurz drücken"], ["brightness_stop", "Dimmen: loslassen"],
+      ["arrow_left_click", "Pfeil links kurz drücken"], ["arrow_right_hold", "Pfeil rechts lange halten"],
+      ["1_single", "Taste 1 kurz drücken"], ["button_2_double", "Taste 2 doppelt drücken"], ["single_left", "Links kurz drücken"],
+      ["on_press_release", "„Ein“ kurz drücken und loslassen"], ["off_hold_release", "„Aus“ nach langem Halten loslassen"],
+      ["turn_on", "„Ein“ kurz drücken", "remote_button_short_press"], ["button_1", "Taste 1 lange halten", "remote_button_long_press"], ["button", "Doppelt drücken", "double"],
+      ["flip90", "„flip90“"], ["rotate_left", "„rotate left“"],
+    ];
+    for (const [sub, text, type] of words) expect(pressLabel(press(sub, type)), sub).toBe(text);
+    expect(pressLabel({ domain: "hue", type: "initial_press", subtype: 3 })).toBe("Taste 3 drücken");
+  });
+  it("trennt Tasten von Auslösern anderer Geräte", () => {
+    const l = pressesOf([
+      { platform: "device", domain: "mqtt", device_id: "a", type: "action", subtype: "single", discovery_id: "0x1 action_single", metadata: {} },
+      { platform: "device", domain: "mqtt", device_id: "a", type: "action", subtype: "single" },
+      { platform: "device", domain: "sensor", device_id: "a", type: "battery_level", entity_id: "123", metadata: { secondary: true } },
+    ]);
+    expect(l).toEqual([press("single")]);
+    expect([press("release"), press("brightness_stop"), press("hold")].map(isRelease)).toEqual([true, true, false]);
+  });
+  it("beschreibt und speichert „Drücken schaltet um“", () => {
+    deviceNames.set("abc123", "Taster Flur");
+    const m: Model = { alias: "", triggers: [{ k: "button", device: "abc123", press: press("double") }], conditions: [], actions: [{ k: "do", entity: "light.lampe", service: "toggle" }] };
+    expect(suggestAlias(m, s)).toBe("Stehlampe umschalten · Taster Flur: doppelt drücken");
+    expect(build(m, s).triggers).toEqual([{ trigger: "device", device_id: "abc123", ...press("double") }]);
+    expect(counterpart(m)).toBeNull();
+    expect(ready({ ...m, triggers: [{ k: "button", device: "abc123", press: {} }] })).toBe(false);
+    expect(describeTrigger({ k: "button", device: "weg", press: press("on") }, s)).toBe("Unbekannter Taster: „Ein“ drücken");
+  });
+});
+
 describe("Anlernen", () => {
   const ieee = "0x00124b002a1b3c4d";
   it("verfolgt ein Gerät bis es bereit ist", () => {
@@ -155,6 +197,9 @@ describe("Anlernen", () => {
     expect(planIds(["light.fenster_buro"], ["Fenster Büro"], "Fenster Büro", () => false)).toEqual({});
   });
   it("erkennt Steckdosen ohne Strommessung und Kontakte für Fenster und Tür", () => {
+    const battery = [{ id: "sensor.x_battery", domain: "sensor", deviceClass: "battery" }] as unknown as EntityInfo[];
+    expect(classify(battery, "sonoff wireless button mqtt")).toBe("remote");
+    expect(classify(battery, "aqara wireless mini switch mqtt")).toBe("remote");
     const i = (id: string, deviceClass = "") => ({ id, domain: id.split(".")[0], deviceClass }) as unknown as EntityInfo;
     expect(classify([i("switch.a")], "sonoff zigbee smart plug s26r2zb")).toBe("plug");
     expect(classify([i("switch.a")], "aqara wall switch")).toBe("switch");

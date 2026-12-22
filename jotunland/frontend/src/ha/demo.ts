@@ -65,7 +65,15 @@ const DEVICES: (DeviceInfo & { platform: string; entities: string[] })[] = [
   { id: "d_l4", name: "Nachttisch", manufacturer: "Innr", model: "RB 285 C", area_id: "schlafzimmer", platform: "zha", entities: ["light.schlafzimmer"] },
   { id: "d_plug", name: "S26R2ZB", manufacturer: "SONOFF", model: "S26R2ZB", area_id: "kueche", platform: "zha", entities: ["switch.kaffeemaschine", "sensor.kaffeemaschine_leistung"] },
   { id: "d_rollo", name: "Rollo Wohnzimmer", manufacturer: "Ubisys", model: "J1", area_id: "wohnzimmer", platform: "zha", entities: ["cover.wohnzimmer_rollo"] },
+  { id: "d_btn1", name: "Taster Flur", manufacturer: "SONOFF", model: "Wireless button", area_id: null, platform: "mqtt", entities: ["sensor.taster_flur_batterie"] },
+  { id: "d_btn2", name: "Fernbedienung Wohnzimmer", manufacturer: "IKEA", model: "STYRBAR remote control", area_id: "wohnzimmer", platform: "mqtt", entities: ["sensor.fernbedienung_wohnzimmer_batterie"] },
 ];
+
+const PRESSES: Record<string, string[]> = {
+  d_btn1: ["single", "double", "long"],
+  "d_0x00124b002c4d5e6f": ["single", "double", "long"],
+  d_btn2: ["on", "off", "brightness_move_up", "brightness_move_down", "arrow_left_click", "arrow_right_click"],
+};
 
 export interface DemoRegistry {
   devices: DeviceInfo[];
@@ -89,6 +97,8 @@ function initialStates(): HassEntities {
     e("sensor.envoy_122301_battery", 78, { friendly_name: "Envoy Batterie", unit_of_measurement: "%", device_class: "battery" }),
     e("sensor.encharge_482231_power", -1200, { friendly_name: "Encharge Leistung", unit_of_measurement: "W", device_class: "power" }),
 
+    e("sensor.taster_flur_batterie", 91, { friendly_name: "Taster Flur Batterie", unit_of_measurement: "%", device_class: "battery" }),
+    e("sensor.fernbedienung_wohnzimmer_batterie", 64, { friendly_name: "Fernbedienung Wohnzimmer Batterie", unit_of_measurement: "%", device_class: "battery" }),
     e("sensor.wallbox_status", "Lädt", { friendly_name: "Wallbox Status" }),
     e("sensor.wallbox_leistung", 0, { friendly_name: "Wallbox Leistung", unit_of_measurement: "W", device_class: "power" }),
     e("sensor.wallbox_geladen_session", 7.8, { friendly_name: "Wallbox geladen", unit_of_measurement: "kWh", device_class: "energy" }),
@@ -182,6 +192,7 @@ export interface DemoHome {
 const JOINING = [
   { ieee: "0x00124b002a1b3c4d", vendor: "SONOFF", model: "SNZB-04P", description: "Contact sensor", entity: "binary_sensor", suffix: "contact", attributes: { device_class: "door", friendly_name: "0x00124b002a1b3c4d Kontakt" }, state: "off" },
   { ieee: "0x00124b0029e0f1a2", vendor: "SONOFF", model: "S26R2ZB", description: "Zigbee smart plug", entity: "switch", suffix: "switch", attributes: { friendly_name: "0x00124b0029e0f1a2", device_class: "outlet" }, state: "off" },
+  { ieee: "0x00124b002c4d5e6f", vendor: "SONOFF", model: "SNZB-01P Wireless button", description: "Wireless button", entity: "sensor", suffix: "battery", attributes: { friendly_name: "0x00124b002c4d5e6f Batterie", device_class: "battery", unit_of_measurement: "%" }, state: "100" },
 ];
 
 export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
@@ -314,6 +325,7 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     window.setTimeout(() => emit(`zigbee2mqtt/bridge/response/${path}`, { status: "ok", transaction: body.transaction }), 150);
   };
   const automations = new Map<string, Record<string, unknown>>();
+  let pressed = false;
 
   const targets = (data?: Record<string, unknown>): string[] => {
     const id = data?.entity_id;
@@ -326,6 +338,13 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
       joinTimers.forEach((t) => window.clearTimeout(t));
     },
     async subscribe<T>(msg: Record<string, unknown>, cb: (ev: T) => void) {
+      if (msg.type === "subscribe_trigger") {
+        // Einmal drückt der Demo-Taster von selbst – zu sehen, wie das Mithören aussieht
+        const list = msg.trigger as { id: string; device_id: string; subtype: string }[];
+        const t = list.find((x) => x.device_id === "d_btn1" && x.subtype === "double");
+        const timer = t && window.setTimeout(() => !pressed && ((pressed = true), cb({ variables: { trigger: { id: t.id } } } as T)), 5000);
+        return () => window.clearTimeout(timer);
+      }
       if (msg.type !== "mqtt/subscribe") throw new Error(`Demo kennt ${String(msg.type)} nicht`);
       const s = { topic: String(msg.topic), cb: cb as (ev: { topic: string; payload: string }) => void };
       subs.add(s);
@@ -372,6 +391,8 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
           window.setTimeout(push, 60);
           return { id: object } as T;
         }
+        case "device_automation/trigger/list":
+          return (PRESSES[String(rest.device_id)] ?? []).map((subtype) => ({ trigger: "device", domain: "mqtt", device_id: rest.device_id, type: "action", subtype, metadata: {} })) as T;
         case "search/related":
           return {} as T;
         case "config/device_registry/list":

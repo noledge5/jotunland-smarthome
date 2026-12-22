@@ -375,6 +375,8 @@ interface Ask {
   title: string;
   text: ReactNode;
   action: string;
+  /** Beschriftung des anderen Knopfs, sonst „Abbrechen“ */
+  cancel?: string;
   danger?: boolean;
   resolve: (ok: boolean) => void;
 }
@@ -401,7 +403,7 @@ export function AskHost() {
       onClose={() => done(false)}
       footer={
         <>
-          <button type="button" className="btn" onClick={() => done(false)}>Abbrechen</button>
+          <button type="button" className="btn" onClick={() => done(false)}>{q.cancel ?? "Abbrechen"}</button>
           <button type="button" className={`btn ${q.danger ? "danger" : "primary"}`} onClick={() => done(true)}>{q.action}</button>
         </>
       }

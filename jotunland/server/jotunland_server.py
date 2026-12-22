@@ -661,6 +661,40 @@ async def set_defaults(_request: web.Request) -> web.Response:
     return web.json_response({"ok": applied is not None, "applied": applied or []})
 
 
+AUTOMATION_ID_RE = re.compile(r"[\w-]{1,100}")
+
+
+async def automation(request: web.Request) -> web.Response:
+    """Automationen aus automations.yaml lesen, speichern, löschen.
+
+    Das ist die Schnittstelle des Automations-Editors von Home Assistant; es gibt sie nur per
+    HTTP, nicht über den WebSocket. HA prüft vor dem Speichern und lädt danach selbst neu.
+    Automationen aus Paketen (jotunland.yaml, Hausregeln) kennt sie nicht → 404.
+    """
+    key = request.match_info["id"]
+    if not AUTOMATION_ID_RE.fullmatch(key):
+        return web.json_response({"error": "Ungültige ID"}, status=400)
+    body = None
+    if request.method == "POST":
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return web.json_response({"error": "Keine Automation übergeben"}, status=400)
+    try:
+        status_code, data = await core(request.method, f"config/automation/config/{key}", body)
+    except (OSError, asyncio.TimeoutError) as err:
+        LOG.info("Automation %s: Home Assistant nicht erreichbar: %s", key, err)
+        return web.json_response({"error": "Home Assistant antwortet nicht"}, status=502)
+    if status_code != 200:
+        message = data.get("message") if isinstance(data, dict) else None
+        return web.json_response({"error": str(message or f"Home Assistant meldet Fehler {status_code}")}, status=status_code)
+    if request.method != "GET":
+        LOG.info("Automation %s %s", key, "gespeichert" if request.method == "POST" else "gelöscht")
+    return web.json_response(data)
+
+
 async def websocket_proxy(request: web.Request) -> web.WebSocketResponse:
     """WebSocket zur Oberfläche ↔ WebSocket zu Home Assistant.
 
@@ -744,6 +778,8 @@ def make_app() -> web.Application:
     app.router.add_post("/jotunland/uninstall", uninstall)
     app.router.add_post("/jotunland/defaults", set_defaults)
     app.router.add_post("/jotunland/secrets", set_secrets)
+    for method in ("GET", "POST", "DELETE"):
+        app.router.add_route(method, "/jotunland/automation/{id}", automation)
     if (WWW / "assets").is_dir():
         app.router.add_static("/assets", WWW / "assets")
 

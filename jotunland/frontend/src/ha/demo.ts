@@ -131,6 +131,8 @@ function initialStates(): HassEntities {
     e("sensor.wohnzimmer_temperatur", 21.2, { friendly_name: "Temperatur Wohnzimmer", unit_of_measurement: "°C", device_class: "temperature" }),
     e("sensor.keller_sensor_temperature", 14.6, { friendly_name: "Keller Sensor Temperatur", unit_of_measurement: "°C", device_class: "temperature" }),
     e("sensor.keller_sensor_humidity", 58, { friendly_name: "Keller Sensor Luftfeuchtigkeit", unit_of_measurement: "%", device_class: "humidity" }),
+    e("sensor.jotunland_pv_ueberschuss", 0, { friendly_name: "Jotunland PV Ueberschuss", unit_of_measurement: "W", device_class: "power" }),
+    e("binary_sensor.flur_bewegung", "off", { friendly_name: "Bewegung Flur", device_class: "motion" }),
     e("sun.sun", "above_horizon", { friendly_name: "Sonne" }),
     e("weather.forecast_home", "partlycloudy", { friendly_name: "Zuhause", temperature: 9.4, temperature_unit: "°C" }),
     e("sensor.nord_pool_ger_aktueller_preis", 0.2814, { friendly_name: "Aktueller Strompreis", unit_of_measurement: "EUR/kWh" }),
@@ -167,8 +169,16 @@ export interface DemoHome {
   call(domain: string, service: string, data?: Record<string, unknown>): Promise<void>;
   /** Teilmenge der WebSocket-API (Registries, Benutzerdaten) */
   ws<T>(msg: Record<string, unknown>): Promise<T>;
+  subscribe<T>(msg: Record<string, unknown>, cb: (ev: T) => void): Promise<() => void>;
+  automation(method: string, id: string, body?: Record<string, unknown>): Promise<unknown>;
   stop(): void;
 }
+
+/** Geräte, die sich in der Demo beim Anlernen nacheinander melden */
+const JOINING = [
+  { ieee: "0x00124b002a1b3c4d", vendor: "SONOFF", model: "SNZB-04P", description: "Contact sensor", entity: "binary_sensor", suffix: "contact", attributes: { device_class: "door", friendly_name: "0x00124b002a1b3c4d Kontakt" }, state: "off" },
+  { ieee: "0x00124b0029e0f1a2", vendor: "SONOFF", model: "S26R2ZB", description: "Zigbee smart plug", entity: "switch", suffix: "switch", attributes: { friendly_name: "0x00124b0029e0f1a2", device_class: "outlet" }, state: "off" },
+];
 
 export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
   const states = initialStates();
@@ -223,6 +233,7 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     set("sensor.envoy_122301_current_power_consumption", Math.round(pv + net));
     set("sensor.envoy_122301_current_net_power_consumption", Math.round(net));
     set("sensor.wallbox_leistung", Math.round(wb));
+    set("sensor.jotunland_pv_ueberschuss", Math.max(0, Math.round(pv - house - laden)));
     set("sensor.wallbox_status", wb > 0 ? "Lädt" : "Bereit");
     set("sensor.ac_thor_leistung", Math.round(thor));
     set("sensor.ac_thor_temperatur", Math.round((temp + thor / 60000) * 10) / 10);
@@ -240,18 +251,92 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
   tick();
   const timer = window.setInterval(tick, 3000);
 
+  /* --- Anlernen (Zigbee2MQTT) und eigene Automationen --- */
+  const areas = [...demoAreas];
+  const subs = new Set<{ topic: string; cb: (ev: { topic: string; payload: string }) => void }>();
+  const emit = (topic: string, payload: unknown) => {
+    for (const s of [...subs]) if (new RegExp(`^${s.topic.replace(/\+/g, "[^/]+").replace("#", ".*")}$`).test(topic)) s.cb({ topic, payload: JSON.stringify(payload) });
+  };
+  let joinTimers: number[] = [];
+  const queue = [...JOINING];
+  const join = () => {
+    const x = queue.shift();
+    if (!x) return;
+    const data = { friendly_name: x.ieee, ieee_address: x.ieee };
+    const at = (ms: number, f: () => void) => joinTimers.push(window.setTimeout(f, ms));
+    at(2500, () => emit("zigbee2mqtt/bridge/event", { type: "device_joined", data }));
+    at(3200, () => emit("zigbee2mqtt/bridge/event", { type: "device_interview", data: { ...data, status: "started" } }));
+    at(6500, () => {
+      const id = `${x.entity}.${x.ieee}_${x.suffix}`;
+      states[id] = e(id, x.state, x.attributes);
+      reg.devices.push({ id: `d_${x.ieee}`, name: x.ieee, manufacturer: x.vendor, model: x.model, area_id: null, identifiers: [["mqtt", `zigbee2mqtt_${x.ieee}`]] });
+      reg.entities.push({ entity_id: id, device_id: `d_${x.ieee}`, platform: "mqtt", area_id: null });
+      push();
+      emit("zigbee2mqtt/bridge/event", { type: "device_interview", data: { ...data, status: "successful", supported: true, definition: { vendor: x.vendor, model: x.model, description: x.description } } });
+    });
+  };
+  const publish = (topic: string, raw: string) => {
+    const body = JSON.parse(raw) as { transaction: string; time?: number; from?: string; to?: string };
+    const path = topic.replace("zigbee2mqtt/bridge/request/", "");
+    joinTimers.forEach((t) => path === "permit_join" && window.clearTimeout(t));
+    if (path === "permit_join" && body.time) join();
+    if (path === "device/rename") {
+      const d = reg.devices.find((x) => x.identifiers?.some(([, i]) => i === `zigbee2mqtt_${body.from}`));
+      if (d) d.name = body.to;
+    }
+    window.setTimeout(() => emit(`zigbee2mqtt/bridge/response/${path}`, { status: "ok", transaction: body.transaction }), 150);
+  };
+  const automations = new Map<string, Record<string, unknown>>();
+
   const targets = (data?: Record<string, unknown>): string[] => {
     const id = data?.entity_id;
     return Array.isArray(id) ? (id as string[]) : id ? [String(id)] : [];
   };
 
   return {
-    stop: () => window.clearInterval(timer),
+    stop: () => {
+      window.clearInterval(timer);
+      joinTimers.forEach((t) => window.clearTimeout(t));
+    },
+    async subscribe<T>(msg: Record<string, unknown>, cb: (ev: T) => void) {
+      if (msg.type !== "mqtt/subscribe") throw new Error(`Demo kennt ${String(msg.type)} nicht`);
+      const s = { topic: String(msg.topic), cb: cb as (ev: { topic: string; payload: string }) => void };
+      subs.add(s);
+      if (s.topic === "+/bridge/state") window.setTimeout(() => subs.has(s) && s.cb({ topic: "zigbee2mqtt/bridge/state", payload: '{"state":"online"}' }), 200);
+      return () => void subs.delete(s);
+    },
+    async automation(method, id, body) {
+      const entity = Object.values(states).find((x) => x.entity_id.startsWith("automation.") && x.attributes.id === id)?.entity_id;
+      if (method === "GET") {
+        const a = automations.get(id);
+        if (!a) throw Object.assign(new Error("Resource not found"), { status: 404 });
+        return a;
+      }
+      if (method === "DELETE") {
+        automations.delete(id);
+        if (entity) delete states[entity];
+      } else {
+        automations.set(id, { id, ...body });
+        const eid = entity ?? `automation.${id}`;
+        states[eid] = e(eid, states[eid]?.state ?? "on", { id, friendly_name: String(body?.alias ?? id), last_triggered: states[eid]?.attributes.last_triggered ?? null });
+      }
+      push();
+      return { result: "ok" };
+    },
     async ws<T>(msg: Record<string, unknown>): Promise<T> {
       const { type, ...rest } = msg;
       switch (type) {
         case "config/area_registry/list":
-          return demoAreas as T;
+          return areas.map((a) => ({ ...a })) as T;
+        case "config/area_registry/create": {
+          const a = { area_id: String(rest.name).toLowerCase().replace(/\W+/g, "_"), name: String(rest.name) };
+          areas.push(a);
+          return a as T;
+        }
+        case "config_entries/flow/progress":
+          return [{ flow_id: "demo", handler: "kiwigrid", context: { source: "zeroconf", title_placeholders: { name: "gridBox" } } }] as T;
+        case "search/related":
+          return {} as T;
         case "config/device_registry/list":
           return reg.devices.map((d) => ({ ...d })) as T;
         case "config/entity_registry/list":
@@ -280,17 +365,23 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
           const x = reg.entities.find((r) => r.entity_id === rest.entity_id);
           if (!x) throw new Error("Entität nicht gefunden");
           if ("area_id" in rest) x.area_id = rest.area_id as string;
-          if ("name" in rest) {
-            set(x.entity_id, undefined, { friendly_name: rest.name });
-            push();
+          if ("new_entity_id" in rest) {
+            const next = String(rest.new_entity_id);
+            states[next] = { ...states[x.entity_id], entity_id: next };
+            delete states[x.entity_id];
+            x.entity_id = next;
           }
+          if ("device_class" in rest) set(x.entity_id, undefined, { device_class: rest.device_class });
+          if ("name" in rest) set(x.entity_id, undefined, { friendly_name: rest.name });
+          push();
           return x as T;
         }
         default:
           throw new Error(`Demo kennt ${String(type)} nicht`);
       }
     },
-    async call(_domain, service, data) {
+    async call(domain, service, data) {
+      if (domain === "mqtt") return publish(String(data?.topic), String(data?.payload));
       for (const id of targets(data)) {
         const cur = states[id];
         if (!cur) continue;

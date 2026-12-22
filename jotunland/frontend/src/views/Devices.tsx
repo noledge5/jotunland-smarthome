@@ -1,10 +1,12 @@
-import { memo, useDeferredValue, useMemo, useState } from "react";
-import { LightbulbOff, Search } from "lucide-react";
+import { lazy, memo, useDeferredValue, useMemo, useState } from "react";
+import { LightbulbOff, Plus, Search } from "lucide-react";
 import { useHass } from "../ha/HassContext";
 import { Empty, Segments } from "../components/ui";
 import { EntityTile, useLightsOn } from "../components/controls";
 import { norm } from "../format";
 import type { EntityInfo } from "../discovery";
+
+const NewDevice = lazy(() => import("./NewDevice").then((m) => ({ default: m.NewDevice })));
 
 const CONTROLS = ["light", "switch", "cover", "fan", "lock", "climate", "media_player"];
 const SENSORS = ["sensor", "binary_sensor"];
@@ -27,7 +29,11 @@ const AreaGroup = memo(function AreaGroup({ title, items }: { title: string; ite
   );
 });
 
-export function Devices() {
+export function Devices({ sub }: { sub: string[] }) {
+  return sub[0] === "neu" ? <NewDevice /> : <DeviceList />;
+}
+
+function DeviceList() {
   const { infos, areas } = useHass();
   const [filter, setFilter] = useState("controls");
   const [q, setQ] = useState("");
@@ -54,7 +60,7 @@ export function Devices() {
 
   return (
     <div className="view">
-      <header className="view-head"><h1>Geräte</h1></header>
+      <header className="view-head"><h1>Geräte</h1><a className="btn primary small" href="#/geraete/neu"><Plus size={16} /> Neues Gerät</a></header>
       <div className="toolbar">
         <label className="search">
           <Search size={18} />

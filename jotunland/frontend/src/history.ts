@@ -276,6 +276,7 @@ const RE: [Category, RegExp][] = [
 const NOISE = /^(sun|weather|update|person|zone|device_tracker|event|tts|conversation|backup|sensor\.backup|binary_sensor\.remote_ui|image|camera|media_player)\b/;
 
 export function categorize(e: LogbookEntry, extra: Record<string, Category> = {}): Category {
+  if (e.name === "Jotunland Automation") return "automation";
   if (e.entity_id && extra[e.entity_id]) return extra[e.entity_id];
   const text = norm(`${e.entity_id ?? ""} ${e.name ?? ""} ${e.message ?? ""} ${e.context_name ?? ""} ${e.context_entity_id ?? ""}`);
   for (const [cat, re] of RE) if (re.test(text)) return cat;

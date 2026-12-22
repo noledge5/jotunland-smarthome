@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BookOpen, ChevronRight, History, Settings, Workflow } from "lucide-react";
+import { BookOpen, ChevronRight, CirclePlus, History, Settings, Workflow } from "lucide-react";
 import { useHass } from "../ha/HassContext";
 import { Card, Segments } from "../components/ui";
 import { readTheme, setTheme, type Theme } from "../theme";
@@ -7,6 +7,7 @@ import { readTheme, setTheme, type Theme } from "../theme";
 const LINKS = [
   { href: "#/verlauf", icon: History, title: "Verlauf", text: "Läufe, Ereignisse und Entscheidungen" },
   { href: "#/automationen", icon: Workflow, title: "Automationen", text: "Abläufe, Stellschrauben, Skripte" },
+  { href: "#/geraete/neu", icon: CirclePlus, title: "Neues Gerät", text: "Koppeln, benennen, einem Raum zuordnen" },
   { href: "#/einrichtung", icon: Settings, title: "Einrichtung", text: "Assistent, Zuordnung, Verbindung" },
   { href: "#/einrichtung/anleitungen", icon: BookOpen, title: "Anleitungen", text: "Zu den Geräten in diesem Haus" },
 ];

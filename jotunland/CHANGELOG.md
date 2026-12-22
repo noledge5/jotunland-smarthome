@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.1.0
+Geräte anlernen und Automationen bauen (Paket-Version bleibt 9 – keine Neuinstallation nötig)
+
+**Neues Gerät** (Geräte → „Neues Gerät“)
+- Zigbee-Geräte direkt in Jotunland koppeln: zwei Minuten Countdown, gefundene Geräte erscheinen live
+- Raum antippen (oder neu anlegen), der Name wird vorgeschlagen („Fenster Büro“); Name, Raum und
+  saubere IDs landen in Zigbee2MQTT und Home Assistant. IDs, die schon in einer Automation, einem
+  Skript oder einer Szene stehen, bleiben unverändert
+- Danach: Gerät gleich testen, Funkqualität sehen und mit einem Tipp eine passende Automation anfangen
+- Schon verbundene Geräte ohne richtigen Namen und Funde im Netzwerk stehen auf derselben Seite
+
+**Neue Automation** (Automationen → „Neu“)
+- Baukasten **Wenn → Nur wenn → Dann** mit Vorlagen: Sonnenstrom nutzen, Licht am Abend oder bei
+  Bewegung, Fenster vergessen, Raum absenken, Erinnerung, beim Verlassen
+- Gespeichert wird eine normale Home-Assistant-Automation – auch im HA-Editor zu bearbeiten. Umgekehrt
+  öffnet der Baukasten HA-Automationen, die er vollständig versteht; andere verlinkt er nur
+- Nach dem Speichern bereitet er auf Wunsch das Gegenstück vor (einschalten → wieder ausschalten)
+- Jede Ausführung steht mit Grund als Entscheidung im Verlauf
+
+**Verbessert**
+- Zigbee-Steckdosen ohne Strommessung werden als Steckdose erkannt, Kontakte „door and window“ als Fenster
+
 ## 1.0.0
 Oberfläche von Grund auf überarbeitet (Paket-Version bleibt 9 – keine Neuinstallation nötig)
 

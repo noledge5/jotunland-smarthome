@@ -1,26 +1,22 @@
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { Check, Copy, Download, FileCode, LogOut, Search, Sparkles, Wand2 } from "lucide-react";
-import { useHass } from "../ha/HassContext";
+import { errorText, useHass } from "../ha/HassContext";
+import { store, useShape } from "../ha/store";
 import { logout } from "../ha/connection";
-import { Badge, Card, Chips, Empty } from "../components/ui";
+import { ask, Badge, Card, Empty, Segments, Skeleton } from "../components/ui";
+import { LiveState } from "../components/controls";
 import { candidatesFor, KIND_LABEL, SLOTS, suggestDevices } from "../discovery";
 import { fmtState, name, norm } from "../format";
-import { renderPackage } from "../haPackage";
-import { useSetupActions } from "../setup";
+import { usePackageModule, useSetupActions } from "../setup";
 import { Wizard } from "./Wizard";
 import { Guides } from "../components/Guides";
-import { readTheme, setTheme, type Theme } from "../theme";
+import { ThemePicker } from "./More";
 
 function ThemeTab() {
-  const [theme, set] = useState<Theme>(readTheme);
   return (
     <Card title="Darstellung">
-      <Chips
-        value={theme}
-        onChange={(t) => { setTheme(t as Theme); set(t as Theme); }}
-        options={[{ value: "tag", label: "Tag" }, { value: "nacht", label: "Nacht" }, { value: "auto", label: "Wie das Gerät" }]}
-      />
-      <p className="hint">Gilt für diesen Browser. „Wie das Gerät“ folgt der Hell/Dunkel-Einstellung von Handy oder Tablet.</p>
+      <ThemePicker />
+      <p className="hint">Gilt für diesen Browser. „Automatisch“ folgt der Hell/Dunkel-Einstellung von Handy oder Tablet.</p>
     </Card>
   );
 }
@@ -29,7 +25,7 @@ const SOURCE_LABEL = { manual: "von dir gewählt", config: "config.json", auto: 
 const SOURCE_TONE = { manual: "ok", config: "info", auto: "info", none: "bad" } as const;
 
 function MappingTab() {
-  const { infos, entities, mapping, mappingSource, overrides, setOverride, config } = useHass();
+  const { infos, mapping, mappingSource, overrides, setOverride, config } = useHass();
   const groups = useMemo(() => {
     const g = new Map<string, string[]>();
     for (const [key, rule] of Object.entries(SLOTS)) g.set(rule.group, [...(g.get(rule.group) ?? []), key]);
@@ -45,20 +41,22 @@ function MappingTab() {
     download("config.json", JSON.stringify(out, null, 2), "application/json");
   };
 
+  const candidates = useMemo(() => Object.fromEntries(Object.keys(SLOTS).map((k) => [k, candidatesFor(k, infos)])), [infos]);
+  const byId = useMemo(() => new Map(infos.map((i) => [i.id, i])), [infos]);
   const found = Object.values(mappingSource).filter((s) => s !== "none").length;
 
   return (
     <>
       <p className="lead">
-        <Sparkles size={16} />
-        <span>{found} von {Object.keys(SLOTS).length} Funktionen sind zugeordnet. Die Erkennung bewertet Hersteller und Integration, Einheit und Namen. Stimmt ein Vorschlag nicht, wähle einfach eine andere Entität. Die Auswahl wird in deinem Home-Assistant-Benutzerkonto gespeichert.</span>
+        <Sparkles size={18} />
+        <span>{found} von {Object.keys(SLOTS).length} Funktionen sind zugeordnet. Stimmt ein Vorschlag nicht, wähle eine andere Entität – die Auswahl wird in deinem Home-Assistant-Benutzerkonto gespeichert.</span>
       </p>
-      <div className="grid">
+      <div className="cards">
         {groups.map(([group, keys]) => (
           <Card key={group} title={group}>
             <ul className="mapping">
               {keys.map((key) => {
-                const cands = candidatesFor(key, infos);
+                const cands = candidates[key];
                 const current = mapping[key];
                 const src = mappingSource[key];
                 const inList = !current || cands.some((c) => c.id === current);
@@ -70,6 +68,7 @@ function MappingTab() {
                     </div>
                     <select
                       className="input"
+                      aria-label={SLOTS[key].label}
                       value={current ?? ""}
                       onChange={(ev) => setOverride(key, ev.target.value || null)}
                     >
@@ -77,12 +76,12 @@ function MappingTab() {
                       {!inList && current && <option value={current}>{current}</option>}
                       {cands.slice(0, 12).map((c) => (
                         <option key={c.id} value={c.id}>
-                          {name(entities[c.id])} · {fmtState(entities[c.id])} ({c.id})
+                          {byId.get(c.id)?.name} · {fmtState(byId.get(c.id)?.entity)} ({c.id})
                         </option>
                       ))}
                     </select>
                     <div className="mapping-foot">
-                      {current && entities[current] ? <span className="muted">aktuell: {fmtState(entities[current])}</span> : <span className="muted">{cands.length ? `${cands.length} Kandidaten` : "keine passende Entität gefunden"}</span>}
+                      {current && byId.has(current) ? <span className="muted">aktuell: <LiveState id={current} /></span> : <span className="muted">{cands.length ? `${cands.length} Kandidaten` : "keine passende Entität gefunden"}</span>}
                       {overrides[key] && <button type="button" className="link" onClick={() => setOverride(key, null)}>automatisch</button>}
                     </div>
                   </li>
@@ -115,7 +114,7 @@ function DevicesTab() {
     try {
       await fn();
     } catch (x) {
-      setErr(x instanceof Error ? x.message : String(x));
+      setErr(errorText(x));
     } finally {
       setBusy(undefined);
     }
@@ -123,28 +122,28 @@ function DevicesTab() {
 
   return (
     <>
+      <p className="lead">
+        <Wand2 size={18} />
+        <span>{list.length} Geräte erkannt, {todo.length} mit Vorschlag. Technische Namen wie „0x00158d…“ oder „TS0601“ bekommen einen Namen nach dem Muster „Typ Raum“.</span>
+      </p>
       <div className="toolbar">
-        <p className="lead">
-          <Wand2 size={16} />
-          <span>{list.length} Geräte erkannt, {todo.length} mit Vorschlag. Technische Namen wie „0x00158d…“ oder „TS0601“ bekommen einen Namen nach dem Muster „Typ Raum“. Fehlt der Raum, wird er aus Namen und IDs erraten.</span>
-        </p>
-        <Chips value={onlyTodo} onChange={setOnlyTodo} options={[{ value: "todo", label: "Mit Vorschlag" }, { value: "all", label: "Alle Geräte" }]} />
-      </div>
+        <Segments label="Anzeigen" value={onlyTodo} onChange={setOnlyTodo} options={[{ value: "todo", label: "Mit Vorschlag" }, { value: "all", label: "Alle Geräte" }]} />
       {todo.length > 1 && (
         <button
           type="button"
           className="btn primary"
           disabled={!!busy}
-          onClick={() => confirm(`${todo.length} Vorschläge in Home Assistant übernehmen?`) && run("all", () => applySuggestions(todo))}
+          onClick={async () => (await ask({ title: `${todo.length} Vorschläge übernehmen?`, text: "Die Geräte werden in Home Assistant umbenannt und ihren Räumen zugeordnet. Die Entitäts-IDs bleiben gleich.", action: "Übernehmen" })) && run("all", () => applySuggestions(todo))}
         >
           <Check size={14} /> Alle Vorschläge übernehmen
         </button>
       )}
+      </div>
       {err && <p className="hint bad">{err}</p>}
       {shown.length === 0 ? (
-        <Empty>Alles sauber benannt 🎉</Empty>
+        <Empty icon={Check}>Alles sauber benannt.</Empty>
       ) : (
-        <ul className="rows devices">
+        <ul className="rows devices card">
           {shown.map((s) => (
             <li key={s.device.id}>
               <div className="row-text">
@@ -176,29 +175,35 @@ function DevicesTab() {
 }
 
 function EntitiesTab() {
-  const { entities } = useHass();
+  const { notify } = useHass();
+  const shape = useShape();
   const [q, setQ] = useState("");
+  const query = useDeferredValue(q);
   const list = useMemo(() => {
-    const query = norm(q);
-    return Object.values(entities)
-      .filter((e) => !query || norm(`${e.entity_id} ${name(e)} ${e.attributes.device_class ?? ""}`).includes(query))
-      .sort((a, b) => a.entity_id.localeCompare(b.entity_id))
-      .slice(0, 300);
-  }, [entities, q]);
+    const words = norm(query).split(" ").filter(Boolean);
+    return Object.values(store.states)
+      .filter((e) => {
+        const text = norm(`${e.entity_id} ${name(e)} ${e.attributes.device_class ?? ""}`);
+        return words.every((w) => text.includes(w));
+      })
+      .sort((a, b) => a.entity_id.localeCompare(b.entity_id));
+  }, [query, shape]);
+  const copy = (id: string) => navigator.clipboard?.writeText(id).then(() => notify("entity_id kopiert", "ok"), () => undefined);
   return (
     <>
       <label className="search">
-        <Search size={16} />
-        <input placeholder="entity_id, Name oder Geräteklasse …" value={q} onChange={(ev) => setQ(ev.target.value)} />
+        <Search size={18} />
+        <input type="search" aria-label="Entitäten suchen" placeholder="entity_id, Name oder Geräteklasse" value={q} onChange={(ev) => setQ(ev.target.value)} />
       </label>
-      <ul className="rows compact">
-        {list.map((e) => (
-          <li key={e.entity_id} onClick={() => navigator.clipboard?.writeText(e.entity_id)} title="Klicken zum Kopieren">
-            <div className="row-text">
+      <p className="hint">{list.length} Entitäten{list.length > 200 && ", die ersten 200 werden gezeigt"}. Antippen kopiert die entity_id.</p>
+      <ul className="rows compact card">
+        {list.slice(0, 200).map((e) => (
+          <li key={e.entity_id}>
+            <button type="button" className="row-text" onClick={() => copy(e.entity_id)}>
               <strong>{name(e)}</strong>
               <small className="mono">{e.entity_id}</small>
-            </div>
-            <span className="muted">{fmtState(e)}</span>
+            </button>
+            <span className="muted"><LiveState id={e.entity_id} /></span>
           </li>
         ))}
       </ul>
@@ -216,12 +221,15 @@ function download(filename: string, content: string, type: string) {
 
 function PackageTab() {
   const { mapping, rooms, addon } = useHass();
-  const { yaml, missing } = useMemo(() => renderPackage(mapping, rooms), [mapping, rooms]);
+  const mod = usePackageModule();
+  const pkg = useMemo(() => mod?.renderPackage(mapping, rooms), [mod, mapping, rooms]);
   const [copied, setCopied] = useState(false);
+  if (!pkg) return <Skeleton h={300} />;
+  const { yaml, missing } = pkg;
   return (
     <>
       <p className="lead">
-        <FileCode size={16} />
+        <FileCode size={18} />
         <span>
           Automationen, Skripte und Helfer für Home Assistant, schon mit deinen Geräten ausgefüllt.{" "}
           {addon
@@ -244,13 +252,13 @@ function PackageTab() {
 }
 
 function ConnectionTab() {
-  const { settings, applySettings, status, entities, isDemo, addon } = useHass();
+  const { settings, applySettings, status, infos, isDemo, addon } = useHass();
   return (
     <Card title="Verbindung">
       <ul className="rows">
         <li><div className="row-text"><strong>Modus</strong><small>{isDemo ? "Demo (simuliert)" : addon ? "Home-Assistant-Add-on (automatisch angemeldet)" : settings.mode === "token" ? "Zugriffstoken" : "Home-Assistant-Anmeldung"}</small></div></li>
         <li><div className="row-text"><strong>Server</strong><small>{settings.url || window.location.origin}</small></div></li>
-        <li><div className="row-text"><strong>Status</strong><small>{status} · {Object.keys(entities).length} Entitäten</small></div></li>
+        <li><div className="row-text"><strong>Status</strong><small>{status === "connected" ? "Verbunden" : "Getrennt"} · {infos.length} Entitäten</small></div></li>
       </ul>
       <div className="btn-row">
         {isDemo ? (
@@ -265,36 +273,34 @@ function ConnectionTab() {
   );
 }
 
-export function Setup() {
-  const [tab, setTab] = useState("wizard");
+const TABS = [
+  { value: "assistent", label: "Assistent" },
+  { value: "zuordnung", label: "Zuordnung" },
+  { value: "namen", label: "Geräte benennen" },
+  { value: "anleitungen", label: "Anleitungen" },
+  { value: "paket", label: "HA-Paket" },
+  { value: "entitaeten", label: "Entitäten" },
+  { value: "verbindung", label: "Verbindung" },
+  { value: "darstellung", label: "Darstellung" },
+];
+
+/** Der Reiter steht in der Adresse (#/einrichtung/zuordnung) – so führen Hinweise direkt an die richtige Stelle */
+export function Setup({ sub }: { sub: string[] }) {
+  const tab = TABS.some((t) => t.value === sub[0]) ? sub[0] : "assistent";
+  const goTo = (t: string) => void (window.location.hash = `#/einrichtung/${t}`);
   return (
-    <div className="view">
-      <header className="view-head">
-        <h1>Einrichtung</h1>
-      </header>
-      <Chips
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: "wizard", label: "Assistent" },
-          { value: "mapping", label: "Zuordnung" },
-          { value: "devices", label: "Geräte benennen" },
-          { value: "package", label: "HA-Paket" },
-          { value: "entities", label: "Entitäten" },
-          { value: "connection", label: "Verbindung" },
-          { value: "theme", label: "Darstellung" },
-          { value: "guides", label: "Anleitungen" },
-        ]}
-      />
+    <div className="view narrow">
+      <header className="view-head"><h1>Einrichtung</h1></header>
+      <Segments scroll label="Bereich" value={tab} onChange={goTo} options={TABS} />
       <div className="tab-body">
-        {tab === "wizard" && <Wizard goTo={setTab} />}
-        {tab === "mapping" && <MappingTab />}
-        {tab === "devices" && <DevicesTab />}
-        {tab === "package" && <PackageTab />}
-        {tab === "entities" && <EntitiesTab />}
-        {tab === "connection" && <ConnectionTab />}
-        {tab === "theme" && <ThemeTab />}
-        {tab === "guides" && <Guides />}
+        {tab === "assistent" && <Wizard goTo={goTo} />}
+        {tab === "zuordnung" && <MappingTab />}
+        {tab === "namen" && <DevicesTab />}
+        {tab === "paket" && <PackageTab />}
+        {tab === "entitaeten" && <EntitiesTab />}
+        {tab === "verbindung" && <ConnectionTab />}
+        {tab === "darstellung" && <ThemeTab />}
+        {tab === "anleitungen" && <Guides open={sub[1]} />}
       </div>
     </div>
   );

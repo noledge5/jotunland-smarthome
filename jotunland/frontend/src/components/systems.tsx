@@ -1,235 +1,321 @@
-import { AlertTriangle, BatteryCharging, BatteryMedium, Car, Droplets, Flame, Sun } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
+import { AlertTriangle, BatteryMedium, Car, ChevronRight, Droplets, Flame, SlidersHorizontal } from "lucide-react";
 import type { HassEntities } from "home-assistant-js-websocket";
 import { useEntity, useHass } from "../ha/HassContext";
-import { MYPV } from "../discovery";
+import { useEntityById, useStates } from "../ha/store";
+import { MYPV, type EntityInfo } from "../discovery";
+import { QUIET_W, useEnergy } from "../energy";
 import { fmtClock, useRuns, useToday } from "../history";
-import { DayStrip, runSummary } from "./Timeline";
+import { DayStrip, runSummary, StripScale } from "./Timeline";
 import { fmtNum, fmtPower, fmtState, fmtTemp, num, unavailable, watts } from "../format";
-import { Badge, Bar, Card, Chips, Empty, Stat, Toggle } from "./ui";
+import { Badge, Bar, Card, Empty, Segments, Stat, Toggle } from "./ui";
 import { HelperControl, type Confirm } from "./controls";
-import { useEnergy } from "./EnergyFlow";
 import { Fb, StatusLine, useConfirm, WAIT } from "./feedback";
 
-function Missing({ what }: { what: string }) {
-  return <Empty>{what} noch nicht zugeordnet – unter <a href="#/einrichtung">Einrichtung</a> auswählen.</Empty>;
-}
-
-export function PvCard() {
-  const n = useEnergy();
-  const today = useEntity("energy.pv_today");
-  const peak = 9800; // Anzeigeskala; bei Bedarf an die kWp der Anlage anpassen
-  if (n.pv === undefined) return <Card title="Solar" icon={Sun} tone="sun"><Missing what="Die Enphase-Anlage ist" /></Card>;
-  // Autarkie: Anteil des Verbrauchs, der nicht aus dem Netz kommt (PV und Batterie zählen beide)
-  const selfUse = n.consumption
-    ? n.grid !== undefined
-      ? Math.max(0, Math.min(100, (1 - Math.max(n.grid, 0) / Math.max(n.consumption, 1)) * 100))
-      : Math.min(100, (Math.min(n.pv, n.consumption) / Math.max(n.consumption, 1)) * 100)
-    : undefined;
+function Missing({ what, guide }: { what: string; guide: string }) {
   return (
-    <Card title="Solar" icon={Sun} tone="sun" action={<Badge tone={n.pv > 50 ? "ok" : "muted"}>{n.pv > 50 ? "produziert" : "ruht"}</Badge>}>
-      <div className="stats">
-        <Stat big label="Aktuell" value={fmtPower(n.pv)} />
-        <Stat label="Heute" value={today ? fmtState(today) : "–"} />
-        <Stat label="Autarkie" value={selfUse === undefined ? "–" : `${fmtNum(selfUse, 0)} %`} />
-      </div>
-      <Bar value={n.pv} max={peak} tone="sun" />
-      {n.grid !== undefined && (
-        <p className="hint">{n.grid < 0 ? `${fmtPower(-n.grid)} Überschuss werden eingespeist.` : `${fmtPower(n.grid)} kommen aus dem Netz.`}</p>
-      )}
-    </Card>
+    <Empty>
+      {what} noch nicht verbunden. So geht’s: <a href={`#/einrichtung/anleitungen/${guide}`}>Anleitung</a> – oder die Entität unter <a href="#/einrichtung/zuordnung">Zuordnung</a> wählen.
+    </Empty>
   );
 }
 
-export function BatteryCard() {
-  const { entities, mapping } = useHass();
-  const n = useEnergy();
-  if (!mapping["energy.battery_power"] && !mapping["energy.battery_soc"]) return null;
-  const b = n.battery;
-  const zustand = b === undefined || Math.abs(b) <= 20 ? "ruht" : b > 0 ? "entlädt" : "lädt";
-  const vorrang = entities["input_number.jotunland_batterie_vorrang"];
+/** Selten gebrauchte Stellschrauben eingeklappt */
+export function Fine({ title = "Feineinstellungen", children }: { title?: string; children: ReactNode }) {
   return (
-    <Card title="Batterie" icon={BatteryMedium} tone="battery" action={<Badge tone={zustand === "lädt" ? "ok" : zustand === "entlädt" ? "info" : "muted"}>{zustand}</Badge>}>
+    <details className="fine">
+      <summary><SlidersHorizontal size={16} /> {title} <ChevronRight size={16} className="chev" /></summary>
+      <div className="helpers">{children}</div>
+    </details>
+  );
+}
+
+/* ------------------------------------------------------------- Batterie ---- */
+
+export const batteryState = (w?: number) => (w === undefined ? "" : Math.abs(w) < QUIET_W ? "ruht" : w > 0 ? "entlädt" : "lädt");
+
+export function BatteryBody() {
+  const n = useEnergy();
+  const vorrang = useEntityById("input_number.jotunland_batterie_vorrang");
+  const b = n.battery;
+  return (
+    <>
       <div className="stats">
         <Stat big label="Ladestand" value={n.batterySoc === undefined ? "–" : `${fmtNum(n.batterySoc, 0)} %`} />
-        <Stat label={b !== undefined && b > 20 ? "Entladen" : "Laden"} value={fmtPower(b === undefined ? undefined : Math.abs(b))} />
+        <Stat label={batteryState(b) === "entlädt" ? "Entlädt mit" : batteryState(b) === "lädt" ? "Lädt mit" : "Leistung"} value={fmtPower(b === undefined ? undefined : Math.abs(b))} />
       </div>
       <Bar value={n.batterySoc} max={100} tone="battery" />
       {vorrang && (
         <>
-          <HelperControl entity={vorrang} label="Vorrang vor dem Auto bis" />
+          <HelperControl id={vorrang.entity_id} label="Vorrang vor dem Auto bis" tone="battery" />
           <p className="hint">Bis zu diesem Ladestand bekommt die Batterie den Überschuss zuerst, darüber lädt das Auto mit. Warmwasser kommt nach dem Auto.</p>
         </>
       )}
+    </>
+  );
+}
+
+export function BatteryCard() {
+  const { mapping } = useHass();
+  const n = useEnergy();
+  if (!mapping["energy.battery_power"] && !mapping["energy.battery_soc"]) return null;
+  const z = batteryState(n.battery);
+  return (
+    <Card title="Batterie" icon={BatteryMedium} tone="battery" action={z && <Badge tone={z === "ruht" ? "muted" : "battery"}>{z}</Badge>}>
+      <BatteryBody />
     </Card>
+  );
+}
+
+/* -------------------------------------------------------------- Wallbox ---- */
+
+const WALLBOX_TUNING = ["input_number.jotunland_wallbox_min_ampere", "input_number.jotunland_wallbox_max_ampere", "input_number.jotunland_wallbox_phasen"];
+
+export function useWallbox() {
+  const status = useEntity("wallbox.status");
+  const power = useEntity("wallbox.power");
+  const sw = useEntity("wallbox.charging_switch");
+  const w = watts(power);
+  const present = !!(status || power || sw);
+  const charging = (w ?? 0) > 100;
+  return {
+    status, power, sw, w, present, charging,
+    text: !present ? "nicht verbunden" : charging ? "lädt" : status && !unavailable(status) ? fmtState(status) : unavailable(status ?? power ?? sw) ? "nicht erreichbar" : "bereit",
+  };
+}
+
+export function WallboxBody() {
+  const { callService } = useHass();
+  const { status, power, sw, w, present, charging } = useWallbox();
+  const session = useEntity("wallbox.session_energy");
+  const current = useEntity("wallbox.current");
+  const mode = useEntity("wallbox.mode");
+  const tuning = useStates((s) => WALLBOX_TUNING.filter((id) => s[id]));
+  const fb = useConfirm<boolean>();
+  const automatic = mode?.state === "PV-Überschuss" || mode?.state === "Min + PV";
+  // Angekommen ist der Befehl erst, wenn die Wallbox selbst lädt (OCPP-Status „Charging“) bzw. aufhört
+  const loads = (e: HassEntities) => (status && /charging|lädt/i.test(e[status.entity_id]?.state ?? "")) || (power ? (watts(e[power.entity_id]) ?? 0) > 100 : false);
+  return (
+    <>
+      {!present && <Missing what="Die Wallbox ist" guide="wallbox" />}
+      {present && (
+        <div className="stats">
+          <Stat big label="Ladeleistung" value={fmtPower(w)} sub={!charging && status ? fmtState(status) : undefined} />
+          <Stat label="Geladen" value={session ? fmtState(session) : "–"} />
+          <Stat label="Strom" value={current ? fmtState(current) : "–"} />
+        </div>
+      )}
+      <StatusLine name="Jotunland Wallbox" />
+      {mode && <HelperControl id={mode.entity_id} label="Lademodus" />}
+      {sw?.entity_id.startsWith("switch.") && (
+        <div className="helper">
+          <span className="helper-label"><span>Laden freigeben</span> <Fb fb={fb} entity={sw.entity_id} /></span>
+          <Toggle
+            on={fb.sending ? !!fb.value : sw.state === "on"}
+            busy={fb.sending}
+            disabled={unavailable(sw)}
+            label="Laden freigeben"
+            onChange={(v) => fb.send(v, (e) => (v ? loads(e) : e[sw.entity_id]?.state === "off" && !loads(e)), WAIT.wallbox, "switch", v ? "turn_on" : "turn_off", { entity_id: sw.entity_id })}
+          />
+        </div>
+      )}
+      {sw?.entity_id.startsWith("select.") && (
+        <div className="helper wide">
+          <span className="helper-label">Ladefreigabe</span>
+          <Segments
+            label="Ladefreigabe"
+            value={sw.state}
+            disabled={unavailable(sw)}
+            options={((sw.attributes.options as string[]) ?? []).map((o) => ({ value: o, label: o }))}
+            onChange={(o) => callService("select", "select_option", { entity_id: sw.entity_id, option: o }).catch(() => undefined)}
+          />
+        </div>
+      )}
+      {current && !automatic && <HelperControl id={current.entity_id} label="Ladestrom" tone="car" />}
+      {current && automatic && <p className="hint">Der Ladestrom folgt automatisch dem PV-Überschuss.</p>}
+      {tuning.length > 0 && (
+        <Fine title="PV-Überschussladen einstellen">
+          {tuning.map((id) => <HelperControl key={id} id={id} tone="car" />)}
+          <p className="hint">Geladen wird, sobald der Überschuss für den Mindeststrom reicht. Fällt er 5 Minuten darunter, pausiert die Wallbox. Das Auto hat Vorrang vor dem Warmwasser, aber nie vor dem Netz: Für PV-Laden wird kein Strom gekauft und die Batterie nicht entladen.</p>
+        </Fine>
+      )}
+    </>
   );
 }
 
 export function WallboxCard() {
-  const { callService } = useHass();
-  const status = useEntity("wallbox.status");
-  const power = useEntity("wallbox.power");
-  const session = useEntity("wallbox.session_energy");
-  const sw = useEntity("wallbox.charging_switch");
-  const current = useEntity("wallbox.current");
-  const mode = useEntity("wallbox.mode");
-  const fb = useConfirm<boolean>();
-  if (!status && !power && !sw) return <Card title="Wallbox" icon={Car} tone="bolt"><Missing what="Die Wallbox ist" /></Card>;
-  const w = watts(power) ?? 0;
-  const charging = w > 100;
-  // Angekommen ist der Befehl erst, wenn die Wallbox selbst lädt (OCPP-Status „Charging“) bzw. aufhört
-  const loads = (e: HassEntities) => (status && /charging|lädt/i.test(e[status.entity_id]?.state ?? "")) || (power ? (watts(e[power.entity_id]) ?? 0) > 100 : false);
+  const { charging, present, text } = useWallbox();
   return (
-    <Card
-      title="Wallbox"
-      icon={Car}
-      tone="bolt"
-      action={
-        sw?.entity_id.startsWith("switch.") && (
-          <span className="ctl">
-            <Fb fb={fb} entity={sw.entity_id} />
-            <Toggle
-              on={fb.sending ? !!fb.value : sw.state === "on"}
-              busy={fb.sending}
-              disabled={unavailable(sw)}
-              label="Laden"
-              onChange={(v) => fb.send(v, (e) => (v ? loads(e) : e[sw.entity_id]?.state === "off" && !loads(e)), WAIT.wallbox, "switch", v ? "turn_on" : "turn_off", { entity_id: sw.entity_id })}
-            />
-          </span>
-        )
-      }
-    >
-      <div className="stats">
-        <Stat big label="Ladeleistung" value={fmtPower(w)} sub={charging ? <Badge tone="ok"><BatteryCharging size={12} /> lädt</Badge> : status ? fmtState(status) : undefined} />
-        <Stat label="Geladen" value={session ? fmtState(session) : "–"} />
-        <Stat label="Strom" value={current ? fmtState(current) : "–"} />
-      </div>
-      <StatusLine name="Jotunland Wallbox" />
-      {mode && <HelperControl entity={mode} label="Lademodus" />}
-      {sw?.entity_id.startsWith("select.") && (
-        <div className="helper wide">
-          <span className="helper-label">Ladefreigabe</span>
-          <Chips value={sw.state} options={((sw.attributes.options as string[]) ?? []).map((o) => ({ value: o, label: o }))} onChange={(o) => callService("select", "select_option", { entity_id: sw.entity_id, option: o })} />
-        </div>
-      )}
-      {current && mode?.state !== "PV-Überschuss" && mode?.state !== "Min + PV" && <HelperControl entity={current} label="Ladestrom" />}
-      {current && (mode?.state === "PV-Überschuss" || mode?.state === "Min + PV") && <p className="hint">Der Ladestrom wird automatisch an den PV-Überschuss angepasst.</p>}
+    <Card title="Wallbox" icon={Car} tone="car" action={<Badge tone={charging ? "car" : "muted"}>{present ? text : "nicht verbunden"}</Badge>}>
+      <WallboxBody />
     </Card>
   );
 }
 
-const CONTROL_ORDER = ["input_select", "select", "input_boolean", "switch", "input_number", "number", "input_button", "button", "script"];
+/* -------------------------------------------------------------- AC THOR ---- */
 
-/** Alle Stellschrauben des AC THOR – auch die der eigenen Regelung (Modus, Handleistung …) – und was daraus folgt */
+const CONTROL_ORDER = ["input_select", "select", "input_boolean", "switch", "input_number", "number", "input_button", "button", "script"];
+const isNumber = (i: EntityInfo) => i.domain === "input_number" || i.domain === "number";
+const isBool = (i: EntityInfo) => i.domain === "input_boolean" || i.domain === "switch";
+const HAND = /hand|manu/;
+const AUTO = /ueberschuss|surplus|automat/;
+
+/** Rollen der AC-THOR-Entitäten – hängt nur an Namen und Einheiten, nicht an Messwerten */
+export function acThorRoles(infos: EntityInfo[]) {
+  const controls = infos
+    .filter((i) => CONTROL_ORDER.includes(i.domain) && MYPV.test(i.own))
+    .sort((a, b) => CONTROL_ORDER.indexOf(a.domain) - CONTROL_ORDER.indexOf(b.domain) || a.name.localeCompare(b.name, "de"));
+  const select = controls.find((c) => c.domain.endsWith("select") && /modus|mode|betrieb/.test(c.own));
+  const hand = select ? undefined : controls.find((c) => isBool(c) && HAND.test(c.own));
+  const auto = select ? undefined : controls.find((c) => isBool(c) && AUTO.test(c.own) && c !== hand);
+  const handPower = controls.find((c) => isNumber(c) && c.unit === "W" && HAND.test(c.own));
+  // Rechenwert der Automatik – nur zum Lesen, von Hand gestellt überschreibt sie ihn sofort wieder
+  const autoPower = controls.find((c) => isNumber(c) && c.unit === "W" && c !== handPower && /sollwert|setpoint|auto/.test(c.own));
+  const limit = controls.find((c) => isNumber(c) && c.unit === "°C" && /max|grenze|limit|abschalt/.test(c.own));
+  const full = infos.find((i) => i.domain === "binary_sensor" && MYPV.test(i.own) && /voll|full|sperr|block/.test(i.own));
+  const used = new Set([select, hand, auto, handPower, autoPower]);
+  // Skripte „Hand 3 kW“, „zurück auf Automatik“ macht schon die Auswahl darüber
+  const rest = controls.filter((c) => !used.has(c) && !(c.domain === "script" && (HAND.test(c.own) || /auto/.test(c.own))));
+  return { select, hand, auto, handPower, limit, full, rest };
+}
+
+type ThorMode = "auto" | "hand" | "aus";
+const optionFor = (options: string[], m: ThorMode) => options.find((o) => (m === "hand" ? /hand|manu/i : m === "aus" ? /^(aus|off)\b/i : /auto|überschuss|pv/i).test(o));
+
+/** Alle Stellschrauben des AC THOR – auch die der eigenen Regelung – und was daraus folgt */
 export function useAcThor() {
-  const { infos } = useHass();
+  const { infos, callService } = useHass();
   const power = useEntity("acthor.power");
-  const controls = useMemo(
-    () =>
-      infos
-        .filter((i) => CONTROL_ORDER.includes(i.domain) && MYPV.test(i.own) && i.entity.state !== "unavailable")
-        .sort((a, b) => CONTROL_ORDER.indexOf(a.domain) - CONTROL_ORDER.indexOf(b.domain) || a.name.localeCompare(b.name, "de")),
-    [infos],
-  );
-  // Warum heizt er nicht? Speicher voll sperrt auch den Handbetrieb.
-  // Temperaturgrenze der eigenen Regelung, z. B. input_number.ac_thor_max_temp_messwert
-  const limit = controls.find((c) => (c.domain === "input_number" || c.domain === "number") && c.unit === "°C" && /max|grenze|limit/.test(c.own));
-  const full = infos.find((i) => i.domain === "binary_sensor" && MYPV.test(i.own) && /voll|full|sperr|block/.test(i.own) && i.entity.state === "on");
-  // Handbetrieb: Auswahl "Modus = Hand" oder ein Schalter "…Handbetrieb…" = an
-  const hand =
-    controls.find((c) => c.domain.endsWith("select") && /modus|mode|betrieb/.test(c.own) && /hand|manu/i.test(c.entity.state)) ??
-    controls.find((c) => (c.domain === "input_boolean" || c.domain === "switch") && /hand|manu/.test(c.own) && c.entity.state === "on");
+  const r = useMemo(() => acThorRoles(infos), [infos]);
+  const select = useEntityById(r.select?.id), hand = useEntityById(r.hand?.id), auto = useEntityById(r.auto?.id);
+  const full = useEntityById(r.full?.id)?.state === "on";
+  const limit = num(useEntityById(r.limit?.id));
+  const fb = useConfirm<ThorMode>();
+  const options = (select?.attributes.options as string[] | undefined) ?? [];
+
+  const read = (e: HassEntities): ThorMode | undefined => {
+    if (r.select) {
+      const st = e[r.select.id]?.state ?? "";
+      return (["hand", "aus", "auto"] as const).find((m) => optionFor(options, m) === st);
+    }
+    if (!r.hand && !r.auto) return undefined;
+    if (r.hand && e[r.hand.id]?.state === "on") return "hand";
+    return !r.auto || e[r.auto.id]?.state === "on" ? "auto" : "aus";
+  };
+  const real = useStates(read);
+  const modes = (["auto", "hand", "aus"] as const).filter((m) => (r.select ? !!optionFor(options, m) : m === "hand" ? !!r.hand : m === "auto" ? !!(r.hand || r.auto) : !!r.auto));
+  const setMode = (m: ThorMode) =>
+    fb.run(m, (e) => read(e) === m, WAIT.schalter, async () => {
+      if (r.select) return callService(r.select.id.split(".")[0], "select_option", { entity_id: r.select.id, option: optionFor(options, m) });
+      const turn = (i: EntityInfo | undefined, on: boolean) => (i ? callService(i.domain, on ? "turn_on" : "turn_off", { entity_id: i.id }) : undefined);
+      // erst die Automatik stellen, dann Hand lösen – Hand geht vor, dazwischen ändert sich nichts
+      if (m !== "hand") await turn(r.auto, m === "auto");
+      await turn(r.hand, m === "hand");
+    });
+  const mode = fb.sending ? fb.value : real;
+  const since = select ?? (hand?.state === "on" ? hand : auto);
   // Handleistung: angekommen, wenn der Heizstab ±10 % davon aufnimmt. Er fährt ~60 W/s hoch.
-  const handPower = controls.find((c) => (c.domain === "input_number" || c.domain === "number") && c.unit === "W" && /hand|manu/.test(c.own));
   const powerConfirm: Confirm | undefined =
-    hand && !full && power
+    mode === "hand" && !full && power
       ? (v) => ({ check: (e) => Math.abs((watts(e[power.entity_id]) ?? 0) - Number(v)) <= Math.max(Number(v) * 0.1, 50), ms: (Number(v) / 60) * 1000 + 30_000 })
       : undefined;
-  return { controls, limit, full, hand, handPower, powerConfirm };
+  return { roles: r, mode, modes, setMode, fb, full, limit, powerConfirm, since: since ? Date.parse(since.last_changed) : undefined, modeDead: unavailable(select ?? hand ?? auto) };
 }
 
 /** Name einer AC-THOR-Stellschraube ohne den Gerätenamen davor */
-export const acThorLabel = (name: string) => name.replace(/^(my-?pv\s*)?ac[ -]?thor\s*/i, "") || name;
+export const acThorLabel = (label: string) => label.replace(/^(my-?pv\s*)?ac[ -]?thor\s*/i, "") || label;
 
-export function AcThorCard() {
+const MODE_LABEL: Record<ThorMode, string> = { auto: "Automatik", hand: "Hand", aus: "Aus" };
+
+export function AcThorBody({ runs: showRuns = true }: { runs?: boolean }) {
   const power = useEntity("acthor.power");
   const temp = useEntity("acthor.temperature");
   const target = useEntity("acthor.target");
-  const { controls, limit, full, hand, handPower, powerConfirm } = useAcThor();
+  const thor = useAcThor();
+  const { roles, mode, full, limit } = thor;
   const today = useToday();
-  const { runs } = useRuns([power?.entity_id], today);
-  if (!power && !temp) return <Card title="Warmwasser · AC THOR" icon={Droplets} tone="water"><Missing what="Der AC THOR ist" /></Card>;
+  const { runs, loaded } = useRuns([showRuns ? power?.entity_id : undefined], today);
+  if (!power && !temp) return <Missing what="Der AC THOR ist" guide="acthor" />;
   const t = num(temp);
   const tt = target?.attributes.unit_of_measurement === "°C" ? num(target) : undefined;
-  const w = watts(power) ?? 0;
-  const todayRuns = power ? runs[power.entity_id] ?? [] : [];
-  const limitVal = limit ? num(limit.entity) : undefined;
-  const handSince = hand ? Date.parse(hand.entity.last_changed) : undefined;
-  const handButIdle = handSince !== undefined && !full && w < 50 && Date.now() - handSince > 90_000;
+  const w = watts(power);
+  const todayRuns = power ? (runs[power.entity_id] ?? []) : [];
+  const handButIdle = mode === "hand" && !thor.fb.sending && !full && (w ?? 0) < 50 && thor.since !== undefined && Date.now() - thor.since > 90_000;
 
   return (
-    <Card title="Warmwasser · AC THOR" icon={Droplets} tone="water" action={w > 50 ? <Badge tone="warn"><Flame size={12} /> heizt</Badge> : <Badge tone="muted">aus</Badge>}>
+    <>
       <div className="stats">
-        <Stat big label="Speicher" value={fmtTemp(t)} sub={tt !== undefined ? `Soll ${fmtTemp(tt)}` : undefined} />
+        <Stat big label="Speicher" value={fmtTemp(t)} sub={full ? "voll" : tt !== undefined ? `Soll ${fmtTemp(tt)}` : limit !== undefined ? `Abschaltung bei ${fmtTemp(limit)}` : undefined} />
         <Stat label="Heizstab" value={fmtPower(w)} />
       </div>
-      <Bar value={t} max={tt ?? 70} tone="water" />
+      <Bar value={t} max={tt ?? limit ?? 70} tone="water" />
       <StatusLine name="Jotunland AC THOR" />
+      {thor.modes.length > 1 && (
+        <div className="helper wide">
+          <span className="helper-label"><span>Betrieb</span> <Fb fb={thor.fb} /></span>
+          <Segments label="Betrieb" value={mode} disabled={thor.modeDead} options={thor.modes.map((m) => ({ value: m, label: MODE_LABEL[m] }))} onChange={(m) => thor.setMode(m as ThorMode)} />
+        </div>
+      )}
+      {roles.handPower && mode === "hand" && <HelperControl id={roles.handPower.id} label="Heizleistung" tone="water" confirm={thor.powerConfirm} blocked={full ? "Speicher voll" : undefined} />}
       {full && (
-        <p className="hint bad">
-          „{full.name}“ ist an – deine Regelung heizt dann nicht, auch nicht im Handbetrieb.
-          {t !== undefined && limitVal !== undefined && (
-            <>
-              {" "}Messwert {fmtTemp(t)}, Grenze {fmtTemp(limitVal)}.
-              {t < limitVal - 5
-                ? " Der Messwert liegt deutlich unter der Grenze – die Sperre müsste eigentlich aus sein. Bitte die Regelung prüfen (Verlauf)."
-                : " Die Sperre geht erst wieder aus, wenn der Messwert um die Hysterese unter die Grenze fällt. Zum Freigeben die Grenze unten erhöhen."}
-            </>
-          )}
+        <p className="note">
+          Der Speicher ist voll – geheizt wird erst wieder, wenn er abgekühlt ist, auch im Handbetrieb.
+          {t !== undefined && limit !== undefined && ` Messwert ${fmtTemp(t)}, Grenze ${fmtTemp(limit)}.`}
+          {t !== undefined && limit !== undefined && t < limit - 5 && " Der Messwert liegt deutlich unter der Grenze – die Sperre müsste eigentlich aus sein. Bitte die Regelung im Verlauf prüfen."}
         </p>
       )}
       {handButIdle && (
-        <p className="hint bad">
-          Handbetrieb ist seit {fmtClock(handSince!)} an, aber der Heizstab nimmt keine Leistung auf. Mögliche Gründe: Temperaturgrenze, Modbus-Verbindung
-          oder Watchdog der Regelung – die Entscheidungen stehen im <a href="#/verlauf">Verlauf</a>.
+        <p className="note bad">
+          Handbetrieb ist seit {fmtClock(thor.since!)} an, aber der Heizstab nimmt keine Leistung auf. Mögliche Gründe: Temperaturgrenze, Modbus-Verbindung oder Watchdog der Regelung – mehr im <a href="#/verlauf">Verlauf</a>.
         </p>
       )}
-      {controls.length > 0 && (
-        <div className="helpers">
-          {controls.map((c) => (
-            <HelperControl
-              key={c.id}
-              entity={c.entity}
-              label={acThorLabel(c.name)}
-              confirm={c === handPower ? powerConfirm : undefined}
-              blocked={c === handPower && full ? "Speicher voll" : undefined}
-            />
-          ))}
-        </div>
-      )}
-      {power && (
+      {showRuns && power && loaded && (
         <a className="today-runs" href="#/verlauf">
+          <span>Heute: {runSummary(todayRuns)}</span>
           <DayStrip runs={todayRuns} day={today} tone="water" />
-          <span>Heute: {runSummary(todayRuns)} →</span>
+          <StripScale />
         </a>
       )}
+      {roles.rest.length > 0 && (
+        <Fine>{roles.rest.map((c) => <HelperControl key={c.id} id={c.id} label={acThorLabel(c.name)} tone="water" />)}</Fine>
+      )}
+    </>
+  );
+}
+
+export function useAcThorStatus(): { text: string; on: boolean } {
+  const w = watts(useEntity("acthor.power")) ?? 0;
+  const { full, mode } = useAcThor();
+  return { on: w > 50, text: w > 50 ? "heizt" : full ? "voll" : mode === "aus" ? "aus" : mode === "hand" ? "Hand" : "bereit" };
+}
+
+export function AcThorCard() {
+  const s = useAcThorStatus();
+  const { mapping } = useHass();
+  const present = mapping["acthor.power"] || mapping["acthor.temperature"];
+  return (
+    <Card title="Warmwasser" sub="AC THOR" icon={Droplets} tone="water" action={present && <Badge tone={s.on ? "water" : "muted"}>{s.text}</Badge>}>
+      <AcThorBody />
     </Card>
   );
 }
 
+/* --------------------------------------------------------- Pelletkessel ---- */
+
 function Tank({ top, bottom }: { top?: number; bottom?: number }) {
-  // warm oben, kühler unten – Füllhöhe der Wärmefarbe folgt grob der oberen Temperatur
-  const p = top === undefined ? 0 : Math.max(10, Math.min(100, (top - 20) * 1.5));
+  // warm oben, kühler unten – die Grenze folgt der mittleren Temperatur (30 °C leer, 75 °C voll)
+  const mid = ((top ?? 30) + (bottom ?? top ?? 30)) / 2;
+  const p = Math.max(0.06, Math.min(1, (mid - 30) / 45));
   return (
-    <div className="tank" aria-label="Pufferspeicher">
-      <div className="tank-fill" style={{ background: `linear-gradient(var(--fire) ${p * 0.6}%, var(--surface-3) ${p}%)` }} />
-      <span className="tank-top"><b>{fmtNum(top, 0)}°</b></span>
-      <span className="tank-bottom"><b>{fmtNum(bottom, 0)}°</b></span>
+    <div className="tank" role="img" aria-label={`Pufferspeicher: oben ${fmtTemp(top)}, unten ${fmtTemp(bottom)}`}>
+      <span className="tank-fill" style={{ transform: `scaleY(${p})` }} />
+      <b>{fmtNum(top, 0)}°</b>
+      <b>{fmtNum(bottom, 0)}°</b>
     </div>
   );
 }
 
-export function PelletCard() {
+export function PelletBody() {
   const state = useEntity("pellet.state");
   const boiler = useEntity("pellet.boiler_temp");
   const top = useEntity("pellet.buffer_top");
@@ -237,21 +323,38 @@ export function PelletCard() {
   const outside = useEntity("pellet.outside_temp");
   const stock = useEntity("pellet.pellet_stock");
   const error = useEntity("pellet.error");
-  if (!state && !boiler) return <Card title="Pelletkessel · Fröling" icon={Flame} tone="fire"><Missing what="Der Fröling-Kessel ist" /></Card>;
-  const fault = error && (error.state === "on" || (!["off", "0", "ok", "keine", "unavailable", "unknown", ""].includes(error.state.toLowerCase()) && !error.entity_id.startsWith("binary_sensor.")));
+  const summer = useEntityById("input_boolean.jotunland_sommerbetrieb");
   const stockVal = num(stock);
+  const percent = stock?.attributes.unit_of_measurement === "%";
   return (
-    <Card title="Pelletkessel · Fröling" icon={Flame} tone="fire" action={fault ? <Badge tone="bad"><AlertTriangle size={12} /> Störung</Badge> : state ? <Badge tone="muted">{fmtState(state)}</Badge> : undefined}>
-      <div className="pellet">
-        <div className="stats">
-          <Stat big label="Kessel" value={fmtTemp(num(boiler))} />
-          <Stat label="Außen" value={fmtTemp(num(outside))} />
-          {stock && <Stat label="Vorrat" value={fmtState(stock)} />}
-        </div>
-        {(top || bottom) && <Tank top={num(top)} bottom={num(bottom)} />}
-      </div>
-      {stock && stock.attributes.unit_of_measurement === "%" && <Bar value={stockVal} tone={stockVal !== undefined && stockVal < 20 ? "bad" : "fire"} />}
-      {fault && <p className="hint bad">{error!.entity_id.startsWith("binary_sensor.") ? "Der Kessel meldet eine Störung." : fmtState(error)}</p>}
+    <>
+      {!state && !boiler && <Missing what="Der Fröling-Kessel ist" guide="froeling" />}
+      {(state || boiler) && (
+        <>
+          <div className="pellet">
+            <div className="stats">
+              <Stat big label="Kessel" value={fmtTemp(num(boiler))} />
+              {outside && <Stat label="Außen" value={fmtTemp(num(outside))} />}
+              {stock && <Stat label="Pelletvorrat" value={fmtState(stock)} sub={percent && stockVal !== undefined && stockVal < 20 ? "bald nachbestellen" : undefined} />}
+            </div>
+            {(top || bottom) && <Tank top={num(top)} bottom={num(bottom)} />}
+          </div>
+          {percent && <Bar value={stockVal} tone={stockVal !== undefined && stockVal < 20 ? "bad" : "heat"} />}
+          {error?.state === "on" && <p className="note bad">Der Kessel meldet eine Störung.</p>}
+        </>
+      )}
+      {summer && <HelperControl id={summer.entity_id} label="Sommerbetrieb (Pellets aus)" />}
+    </>
+  );
+}
+
+export function PelletCard() {
+  const state = useEntity("pellet.state");
+  const fault = useEntity("pellet.error")?.state === "on";
+  return (
+    <Card title="Pelletkessel" sub="Fröling" icon={Flame} tone="heat" action={fault ? <Badge tone="bad"><AlertTriangle size={12} /> Störung</Badge> : state ? <Badge tone="muted">{fmtState(state)}</Badge> : undefined}>
+      <PelletBody />
     </Card>
   );
 }
+

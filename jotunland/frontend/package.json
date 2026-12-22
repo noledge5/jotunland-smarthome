@@ -5,13 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node packen.mjs",
     "preview": "vite preview",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "test": "TZ=Europe/Berlin vitest run"
   },
   "dependencies": {
-    "@fontsource/hanken-grotesk": "^5.3.0",
-    "@fontsource/nunito": "^5.3.0",
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
     "@fontsource/sarina": "^5.3.0",
     "home-assistant-js-websocket": "^9.7.0",
     "lucide-react": "^1.48.0",
@@ -23,6 +23,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
     "typescript": "^7.0.2",
-    "vite": "^8.3.1"
+    "vite": "^8.3.1",
+    "vitest": "^5.1.2"
   }
 }

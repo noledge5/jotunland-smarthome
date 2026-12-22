@@ -31,7 +31,6 @@ const thermostat = (id: string, name: string, cur: number, target: number) =>
     target_temp_step: 0.5,
     hvac_modes: ["heat", "auto", "off"],
     hvac_action: cur < target ? "heating" : "idle",
-    battery: 60 + Math.round(Math.random() * 40),
   });
 
 export const demoAreas: Area[] = [
@@ -48,7 +47,7 @@ const DEVICES: (DeviceInfo & { platform: string; entities: string[] })[] = [
   { id: "d_envoy", name: "Envoy 122301", manufacturer: "Enphase", model: "Envoy-S Metered", area_id: "technik", platform: "enphase_envoy", entities: ["sensor.envoy_122301_current_power_production", "sensor.envoy_122301_energy_production_today", "sensor.envoy_122301_current_power_consumption", "sensor.envoy_122301_current_net_power_consumption"] },
   { id: "d_encharge", name: "Encharge 482231", manufacturer: "Enphase", model: "Encharge", area_id: "technik", platform: "enphase_envoy", entities: ["sensor.envoy_122301_battery", "sensor.encharge_482231_power"] },
   { id: "d_goe", name: "go-eCharger 204512", manufacturer: "go-e", model: "Gemini flex 11kW", area_id: null, platform: "goecharger_api2", entities: ["sensor.wallbox_status", "sensor.wallbox_leistung", "sensor.wallbox_geladen_session", "switch.wallbox_laden", "number.wallbox_ladestrom_ampere"] },
-  { id: "d_thor", name: "AC THOR 9s", manufacturer: "my-PV", model: "AC•THOR 9s", area_id: "technik", platform: "mypv", entities: ["sensor.ac_thor_leistung", "sensor.ac_thor_temperatur", "number.ac_thor_soll_temperatur", "input_select.ac_thor_modus", "input_number.ac_thor_hand_leistung", "binary_sensor.ac_thor_speicher_voll"] },
+  { id: "d_thor", name: "AC THOR 9s", manufacturer: "my-PV", model: "AC•THOR 9s", area_id: "technik", platform: "mypv", entities: ["sensor.ac_thor_leistung", "sensor.ac_thor_temperatur", "input_boolean.ac_thor_manual_override", "input_boolean.ac_thor_surplus_enabled", "input_number.ac_thor_manual_setpoint_w", "input_number.ac_thor_max_temp_messwert", "input_number.ac_thor_battery_min_soc", "binary_sensor.ac_thor_speicher_voll"] },
   { id: "d_froeling", name: "Fröling P4", manufacturer: "Fröling", model: "Lambdatronic P 3200", area_id: "technik", platform: "froeling_connect", entities: ["sensor.froeling_kesselzustand", "sensor.froeling_kesseltemperatur", "sensor.froeling_puffer_oben", "sensor.froeling_puffer_unten", "sensor.aussentemperatur", "sensor.froeling_pelletvorrat", "binary_sensor.froeling_stoerung"] },
   { id: "d_trv1", name: "0x00158d0004a1b2c3", manufacturer: "_TZE200_ckud7u2l", model: "TS0601", area_id: "wohnzimmer", platform: "zha", entities: ["climate.wohnzimmer"] },
   { id: "d_trv2", name: "Thermostat Küche", manufacturer: "Bosch", model: "BTH-RA", area_id: "kueche", platform: "zha", entities: ["climate.kueche"] },
@@ -97,9 +96,12 @@ function initialStates(): HassEntities {
 
     e("sensor.ac_thor_leistung", 900, { friendly_name: "AC THOR Leistung", unit_of_measurement: "W", device_class: "power" }),
     e("sensor.ac_thor_temperatur", 54.5, { friendly_name: "Warmwasser", unit_of_measurement: "°C", device_class: "temperature" }),
-    e("number.ac_thor_soll_temperatur", 60, { friendly_name: "Warmwasser Soll", min: 40, max: 75, step: 1, unit_of_measurement: "°C" }),
-    e("input_select.ac_thor_modus", "Automatik", { friendly_name: "AC THOR Modus", options: ["Automatik", "Hand", "Aus"] }),
-    e("input_number.ac_thor_hand_leistung", 3000, { friendly_name: "AC THOR Handleistung", min: 0, max: 9000, step: 100, unit_of_measurement: "W", mode: "slider" }),
+    e("input_boolean.ac_thor_manual_override", "off", { friendly_name: "AC Thor Handbetrieb" }),
+    e("input_boolean.ac_thor_surplus_enabled", "on", { friendly_name: "AC Thor PV-Überschuss automatisch" }),
+    e("input_number.ac_thor_manual_setpoint_w", 3000, { friendly_name: "AC Thor Handbetrieb Leistung", min: 0, max: 9000, step: 100, unit_of_measurement: "W", mode: "slider" }),
+    e("input_number.ac_thor_auto_sollwert_w", 900, { friendly_name: "AC Thor Sollwert (automatisch)", min: 0, max: 9000, step: 50, unit_of_measurement: "W", mode: "box" }),
+    e("input_number.ac_thor_max_temp_messwert", 60, { friendly_name: "AC Thor Abschalten ab (Messwert)", min: 40, max: 75, step: 1, unit_of_measurement: "°C" }),
+    e("input_number.ac_thor_battery_min_soc", 90, { friendly_name: "AC Thor Batterie-Vorrang bis", min: 0, max: 100, step: 5, unit_of_measurement: "%" }),
     e("binary_sensor.ac_thor_speicher_voll", "off", { friendly_name: "AC THOR Speicher voll" }),
 
     e("sensor.froeling_kesselzustand", "Heizen", { friendly_name: "Kesselzustand" }),
@@ -115,7 +117,7 @@ function initialStates(): HassEntities {
     thermostat("schlafzimmer", "Schlafzimmer", 18.4, 18),
     thermostat("bad", "Bad", 21.8, 23),
 
-    e("light.wohnzimmer_decke", "on", { friendly_name: "Deckenlicht", brightness: 180, supported_color_modes: ["brightness"] }),
+    e("light.wohnzimmer_decke", "on", { friendly_name: "Deckenlicht", brightness: 180, supported_color_modes: ["color_temp"], color_temp_kelvin: 2700, min_color_temp_kelvin: 2200, max_color_temp_kelvin: 5000 }),
     e("light.wohnzimmer_stehlampe", "off", { friendly_name: "Stehlampe", supported_color_modes: ["brightness"] }),
     e("light.kueche", "off", { friendly_name: "Küchenlicht", supported_color_modes: ["onoff"] }),
     e("light.schlafzimmer", "off", { friendly_name: "Nachttisch", supported_color_modes: ["brightness"] }),
@@ -129,6 +131,7 @@ function initialStates(): HassEntities {
     e("sensor.wohnzimmer_temperatur", 21.2, { friendly_name: "Temperatur Wohnzimmer", unit_of_measurement: "°C", device_class: "temperature" }),
     e("sensor.keller_sensor_temperature", 14.6, { friendly_name: "Keller Sensor Temperatur", unit_of_measurement: "°C", device_class: "temperature" }),
     e("sensor.keller_sensor_humidity", 58, { friendly_name: "Keller Sensor Luftfeuchtigkeit", unit_of_measurement: "%", device_class: "humidity" }),
+    e("sun.sun", "above_horizon", { friendly_name: "Sonne" }),
     e("weather.forecast_home", "partlycloudy", { friendly_name: "Zuhause", temperature: 9.4, temperature_unit: "°C" }),
     e("sensor.nord_pool_ger_aktueller_preis", 0.2814, { friendly_name: "Aktueller Strompreis", unit_of_measurement: "EUR/kWh" }),
 
@@ -170,6 +173,7 @@ export interface DemoHome {
 export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
   const states = initialStates();
   const reg = initialRegistry();
+  const userData: Record<string, unknown> = {};
   const push = () => onChange({ ...states });
 
   const set = (id: string, state?: string | number, attrs?: Record<string, unknown>) => {
@@ -187,39 +191,42 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
 
   const num = (id: string) => Number(states[id]?.state ?? 0);
 
-  // Physik light: Sonne schwankt, Wallbox folgt dem Überschuss, Netz ergibt sich daraus.
+  // Physik light: Sonne folgt der Uhr, Wallbox und Warmwasser dem Überschuss, Netz ergibt sich daraus.
+  set("sensor.envoy_122301_battery", Math.round(simAt(Date.now()).soc));
   const tick = () => {
-    const prev = num("sensor.envoy_122301_current_power_production");
-    const pv = Math.max(0, Math.min(9800, prev + (Math.random() - 0.5) * 500 + (5200 - prev) * 0.1));
-    const house = 350 + Math.random() * 500 + (states["switch.kaffeemaschine"].state === "on" ? 1200 : 0);
-    const charging = states["switch.wallbox_laden"].state === "on";
+    const sim = simAt(Date.now());
+    const pv = Math.max(0, sim.pv * (0.97 + Math.random() * 0.06));
+    const house = sim.house * (0.9 + Math.random() * 0.2) + (states["switch.kaffeemaschine"].state === "on" ? 1200 : 0);
     const mode = states["input_select.jotunland_wallbox_modus"].state;
+    const released = states["switch.wallbox_laden"].state === "on" && mode !== "Aus";
     let amps = num("number.wallbox_ladestrom_ampere");
-    if (mode === "PV-Überschuss" || mode === "Min + PV") {
-      amps = Math.max(6, Math.min(16, Math.floor((pv - house) / 690)));
-      set("number.wallbox_ladestrom_ampere", amps);
-    }
-    const wb = charging && mode !== "Aus" ? amps * 690 : 0;
+    const spare = Math.floor((pv - house) / 690);
+    if (mode === "PV-Überschuss" || mode === "Min + PV") set("number.wallbox_ladestrom_ampere", (amps = Math.max(6, Math.min(16, spare))));
+    const wb = released && (mode !== "PV-Überschuss" || spare >= 6) ? amps * 690 : 0;
     // Batterie nimmt den Überschuss bis voll (max. 3 kW), deckt Defizite bis 10 %; der Rest geht ins Warmwasser.
     const soc = num("sensor.envoy_122301_battery");
     const surplus = pv - house - wb;
     const laden = soc < 100 ? Math.min(3000, Math.max(0, surplus)) : 0;
     const entladen = surplus < 0 && soc > 10 ? Math.min(3000, -surplus) : 0;
-    // AC THOR: Automatik nimmt den Rest, Hand fährt die eingestellte Leistung, "Speicher voll" sperrt beides
-    const thorMode = states["input_select.ac_thor_modus"]?.state ?? "Automatik";
-    const full = states["binary_sensor.ac_thor_speicher_voll"]?.state === "on";
-    const thor = full || thorMode === "Aus" ? 0 : thorMode === "Hand" ? num("input_number.ac_thor_hand_leistung") : Math.max(0, Math.min(3000, surplus - laden));
-    const water = Math.min(num("number.ac_thor_soll_temperatur"), num("sensor.ac_thor_temperatur") + thor / 20000);
+    // AC THOR: Hand geht vor Automatik, "Speicher voll" sperrt beides
+    const temp = num("sensor.ac_thor_temperatur"), limit = num("input_number.ac_thor_max_temp_messwert");
+    const full = temp >= limit || (states["binary_sensor.ac_thor_speicher_voll"].state === "on" && temp > limit - 5);
+    set("binary_sensor.ac_thor_speicher_voll", full ? "on" : "off");
+    const hand = states["input_boolean.ac_thor_manual_override"].state === "on";
+    const auto = states["input_boolean.ac_thor_surplus_enabled"].state === "on" ? Math.max(0, Math.min(3000, surplus - laden)) : 0;
+    const thor = full ? 0 : hand ? num("input_number.ac_thor_manual_setpoint_w") : auto;
     const net = house + wb + thor + laden - entladen - pv;
     set("sensor.envoy_122301_battery", Math.round(Math.max(0, Math.min(100, soc + (laden - entladen) / 20000)) * 10) / 10);
     set("sensor.encharge_482231_power", Math.round(entladen - laden));
     set("sensor.envoy_122301_current_power_production", Math.round(pv));
+    set("sensor.envoy_122301_energy_production_today", Math.round(pvToday(Date.now()) * 10) / 10);
     set("sensor.envoy_122301_current_power_consumption", Math.round(pv + net));
     set("sensor.envoy_122301_current_net_power_consumption", Math.round(net));
     set("sensor.wallbox_leistung", Math.round(wb));
     set("sensor.wallbox_status", wb > 0 ? "Lädt" : "Bereit");
     set("sensor.ac_thor_leistung", Math.round(thor));
-    set("sensor.ac_thor_temperatur", Math.round(water * 10) / 10);
+    set("sensor.ac_thor_temperatur", Math.round((temp + thor / 60000) * 10) / 10);
+    set("sun.sun", sim.day ? "above_horizon" : "below_horizon");
     for (const id of Object.keys(states).filter((k) => k.startsWith("climate."))) {
       const c = states[id].attributes;
       const cur = Number(c.current_temperature);
@@ -230,8 +237,8 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     push();
   };
 
+  tick();
   const timer = window.setInterval(tick, 3000);
-  push();
 
   const targets = (data?: Record<string, unknown>): string[] => {
     const id = data?.entity_id;
@@ -257,9 +264,18 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
           return d as T;
         }
         case "history/history_during_period":
-          return demoHistory(Date.parse(String(rest.start_time)), (rest.entity_ids as string[]) ?? []) as T;
-        case "logbook/get_events":
-          return demoLogbook(Date.parse(String(rest.start_time))) as T;
+          return demoHistory(Date.parse(String(rest.start_time)), (rest.entity_ids as string[]) ?? [], states) as T;
+        case "recorder/statistics_during_period":
+          return demoStatistics(Date.parse(String(rest.start_time)), Date.parse(String(rest.end_time)), rest.statistic_ids as string[], rest.period === "hour" ? 12 : 1) as T;
+        case "logbook/get_events": {
+          const only = rest.entity_ids as string[] | undefined;
+          return demoLogbook(Date.parse(String(rest.start_time))).filter((x) => !only || only.includes(String(x.entity_id))) as T;
+        }
+        case "frontend/get_user_data":
+          return { value: userData[String(rest.key)] ?? null } as T;
+        case "frontend/set_user_data":
+          userData[String(rest.key)] = rest.value;
+          return undefined as T;
         case "config/entity_registry/update": {
           const x = reg.entities.find((r) => r.entity_id === rest.entity_id);
           if (!x) throw new Error("Entität nicht gefunden");
@@ -286,7 +302,12 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
             set(id, "off");
             push();
           }, 1500);
-        } else if (service === "turn_on") set(id, "on", data?.brightness_pct ? { brightness: Math.round((Number(data.brightness_pct) / 100) * 255) } : undefined);
+        } else if (service === "turn_on") {
+          set(id, "on", {
+            ...(data?.brightness_pct ? { brightness: Math.round((Number(data.brightness_pct) / 100) * 255) } : d === "light" && isDimmable(cur) && cur.attributes.brightness == null ? { brightness: 255 } : {}),
+            ...(data?.color_temp_kelvin ? { color_temp_kelvin: data.color_temp_kelvin } : {}),
+          });
+        }
         else if (service === "turn_off") set(id, "off");
         else if (service === "trigger") set(id, undefined, { last_triggered: now() });
         else if (service === "set_temperature" || service === "set_hvac_mode") {
@@ -302,6 +323,7 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
         else if (service === "set_datetime") set(id, String(data?.time));
         else if (service === "open_cover") set(id, "open", { current_position: 100 });
         else if (service === "close_cover") set(id, "closed", { current_position: 0 });
+        else if (service === "set_cover_position") set(id, Number(data?.position) > 0 ? "open" : "closed", { current_position: data?.position });
         else if (service === "stop_cover") set(id, cur.state);
       }
       push();
@@ -323,32 +345,130 @@ const rand = (seed: number) => {
   return x - Math.floor(x);
 };
 
-/** Läufe je Tag: [Startstunde, Endstunde, Spitzenleistung W] */
-function demoRuns(entity: string, day: number): [number, number, number][] {
+const isDimmable = (e: HassEntity) => ((e.attributes.supported_color_modes as string[] | undefined) ?? []).some((m) => m !== "onoff");
+
+/* Ein Tag in 5-Minuten-Schritten: Sonne, Haus, Batterie, Auto, Warmwasser. Verlauf, Statistik und die
+   laufenden Werte kommen aus derselben Rechnung und passen deshalb zusammen. */
+const STEP_MS = 300_000;
+interface Sim {
+  pv: number;
+  house: number;
+  wallbox: number;
+  thor: number;
+  /** + Entladen */
+  battery: number;
+  /** + Bezug */
+  grid: number;
+  soc: number;
+  day: boolean;
+}
+const simCache = new Map<number, Sim[]>();
+
+function simDay(day: number): Sim[] {
+  let out = simCache.get(day);
+  if (out) return out;
+  out = [];
   const r = rand(day / DAY_MS);
-  if (/ac_thor/.test(entity)) {
-    const runs: [number, number, number][] = [[10.8 + r, 14.2 + r * 0.8, 3000 + r * 3000]];
-    if (r > 0.4) runs.push([15.9, 16.6, 1800]);
-    return runs;
+  const sunny = 0.55 + 0.45 * r;
+  const carDay = day === dayStart(Date.now()) || r > 0.35;
+  let soc = 34 + r * 12;
+  for (let i = 0; i < 288; i++) {
+    const h = i / 12;
+    const noise = (rand(day / DAY_MS + i * 1.7) + rand(day / DAY_MS + (i >> 1) * 3.1) + rand(day / DAY_MS + (i >> 2) * 5.3)) / 3;
+    const arc = Math.max(0, Math.sin(((h - 6.2) / 13.6) * Math.PI));
+    const cloud = 1 - (1 - sunny) * (0.4 + 0.9 * Math.abs(Math.sin(h * 2.1 + r * 9)) * noise);
+    const pv = h > 6.2 && h < 19.8 ? 9200 * arc ** 1.25 * Math.max(0.12, cloud) : 0;
+    const meal = (at: number, w: number, size: number) => size * Math.exp(-(((h - at) / w) ** 2));
+    const house = 280 + noise * 160 + meal(7.1, 0.7, 1500) + meal(12.4, 0.5, 1300) + meal(19, 1.1, 1900) + (h > 17 && h < 23 ? 260 : 0);
+    let rest = pv - house;
+    const wallbox = carDay && h > 10 && h < 14.5 && rest > 4140 ? Math.min(16, Math.floor(rest / 690)) * 690 : 0;
+    rest -= wallbox;
+    const charge = soc < 100 ? Math.min(3000, Math.max(0, rest)) : 0;
+    const thor = h > 9 && soc > 90 ? Math.max(0, Math.min(3000, rest - charge)) : 0;
+    const battery = rest < 0 && soc > 12 ? Math.min(3000, -rest) : -charge;
+    const grid = house + wallbox + thor - pv - battery;
+    soc = Math.max(10, Math.min(100, soc - battery / 12 / 100));
+    out.push({ pv, house, wallbox, thor, battery, grid, soc, day: pv > 0 });
   }
-  if (/wallbox/.test(entity) && r > 0.35) return [[9.5 + r * 2, 12.5 + r * 2, 6900]];
-  return [];
+  simCache.set(day, out);
+  return out;
+}
+const simAt = (t: number): Sim => {
+  const day = dayStart(t);
+  return simDay(day)[Math.min(287, Math.floor((t - day) / STEP_MS))];
+};
+const pvToday = (t: number) => {
+  const day = dayStart(t);
+  return simDay(day).slice(0, Math.floor((t - day) / STEP_MS)).reduce((sum, x) => sum + x.pv / 12_000, 0);
+};
+
+const FIELD: Record<string, (x: Sim) => number> = {
+  "sensor.envoy_122301_current_power_production": (x) => x.pv,
+  "sensor.envoy_122301_current_net_power_consumption": (x) => x.grid,
+  "sensor.envoy_122301_current_power_consumption": (x) => x.pv + x.grid,
+  "sensor.encharge_482231_power": (x) => x.battery,
+  "sensor.envoy_122301_battery": (x) => x.soc,
+  "sensor.wallbox_leistung": (x) => x.wallbox,
+  "sensor.ac_thor_leistung": (x) => x.thor,
+};
+
+function demoStatistics(from: number, to: number, ids: string[], steps: number) {
+  const out: Record<string, { start: number; end: number; mean: number }[]> = {};
+  for (const id of ids) {
+    const f = FIELD[id];
+    if (!f) continue;
+    out[id] = [];
+    const size = steps * STEP_MS;
+    for (let t = from; t + size <= to; t += size) {
+      let sum = 0;
+      for (let k = 0; k < steps; k++) sum += f(simAt(t + k * STEP_MS));
+      out[id].push({ start: t, end: t + size, mean: sum / steps });
+    }
+  }
+  return out;
 }
 
-function demoHistory(start: number, ids: string[]) {
+/** Läufe eines Geräts an einem Tag: [Startstunde, Endstunde, Spitzenleistung W] */
+function demoRuns(entity: string, day: number): [number, number, number][] {
+  const f = FIELD[entity];
+  const runs: [number, number, number][] = [];
+  simDay(day).forEach((x, i) => {
+    const w = f(x), h = i / 12;
+    if (w <= 100) return;
+    const last = runs[runs.length - 1];
+    if (last && h - last[1] < 0.5) (last[1] = h + 1 / 12), (last[2] = Math.max(last[2], w));
+    else runs.push([h, h + 1 / 12, w]);
+  });
+  return runs;
+}
+
+type Point = { s: string; lu: number; a?: Record<string, unknown> };
+
+function demoHistory(start: number, ids: string[], states: HassEntities) {
   const now = Date.now();
-  const out: Record<string, { s: string; lu: number }[]> = {};
+  const out: Record<string, Point[]> = {};
   for (const id of ids) {
-    const points: { s: string; lu: number }[] = [];
-    for (let t = start - (start % 120_000); t <= now; t += 120_000) {
-      const day = dayStart(t);
-      const h = (t - day) / 3_600_000;
-      let w = 0;
-      for (const [a, b, peak] of demoRuns(id, day)) {
-        if (h >= a && h < b) w = Math.round(peak * Math.sin(((h - a) / (b - a)) * Math.PI) ** 0.5);
-      }
-      if (!points.length || points[points.length - 1].s !== String(w)) points.push({ s: String(w), lu: t / 1000 });
+    const e = states[id];
+    if (!e) continue;
+    const points: Point[] = [];
+    const seed = [...id].reduce((n, c) => n + c.charCodeAt(0), 0);
+    const add = (t: number, s: string, a?: Record<string, unknown>) => {
+      if (a || points[points.length - 1]?.s !== s) points.push({ s, lu: t / 1000, ...(a ? { a } : {}) });
+    };
+    const value = Number(e.state);
+    for (let t = start - (start % STEP_MS); t <= now; t += STEP_MS) {
+      const h = (t - dayStart(t)) / 3_600_000;
+      const wave = Math.sin(((h - 9) / 24) * 2 * Math.PI) + 0.25 * rand(seed + t / STEP_MS);
+      if (FIELD[id]) add(t, String(Math.round(FIELD[id](simAt(t)))));
+      else if (e.attributes.device_class === "temperature") add(t, (value + wave * (/kessel|puffer|thor/.test(id) ? 5 : 0.8)).toFixed(1));
+      else if (e.attributes.device_class === "humidity") add(t, String(Math.round(value + wave * 4)));
+      else if (id.startsWith("climate.")) {
+        const target = h >= 6 && h < 22 ? Number(e.attributes.temperature) : 18;
+        add(t, e.state, { ...e.attributes, temperature: target, current_temperature: Math.round((Number(e.attributes.current_temperature) + wave * 0.9 - 0.5) * 10) / 10 });
+      } else if (e.attributes.device_class === "window") add(t, h > 7.2 && h < 7.5 ? "on" : "off");
+      else if (id.startsWith("light.")) add(t, h > 17.5 + (seed % 3) && h < 22.6 ? "on" : "off");
     }
+    if (!points.length) points.push({ s: e.state, lu: start / 1000 });
     out[id] = points;
   }
   return out;
@@ -360,8 +480,8 @@ function demoLogbook(start: number) {
   const list: Record<string, unknown>[] = [];
   for (let day = dayStart(start); day <= now; day += DAY_MS) {
     for (const [a, b, peak] of demoRuns("sensor.ac_thor_leistung", day)) {
-      list.push({ when: at(day, a), name: "Jotunland AC THOR", message: `Automatik: Überschuss ${(peak / 1000).toFixed(1).replace(".", ",")} kW → Sollwert ${Math.round(peak / 100) * 100} W`, entity_id: "sensor.ac_thor_leistung" });
-      list.push({ when: at(day, b), name: "Jotunland AC THOR", message: "Automatik: kein Überschuss mehr → Sollwert 0 W", entity_id: "sensor.ac_thor_leistung" });
+      list.push({ when: at(day, a), name: "Jotunland AC THOR", message: `Sollwert 0 → ${Math.round(peak / 50) * 50} W · Überschuss ${Math.round(peak + 120)} W · Netz -120 W · Batterie 0 W · SoC 96 % · Speicher 54,5 °C`, entity_id: "input_number.ac_thor_auto_sollwert_w" });
+      list.push({ when: at(day, b), name: "Jotunland AC THOR", message: "Sollwert 450 → 0 W · Überschuss 0 W · Netz 40 W · Batterie 210 W · SoC 94 %", entity_id: "input_number.ac_thor_auto_sollwert_w" });
     }
     for (const [a, b] of demoRuns("sensor.wallbox_leistung", day)) {
       for (let h = a; h < b; h += 1 / 60) {
@@ -376,10 +496,10 @@ function demoLogbook(start: number) {
     list.push({ when: at(day, 22), name: "Heizung: Heizzeiten", message: "triggered by time", entity_id: "automation.jotunland_heizzeiten", domain: "automation" });
     list.push({ when: at(day, 22), name: "Jotunland Heizung", message: "Absenkung 18,0 °C – außerhalb der Heizzeit 06:00–22:00", entity_id: "input_number.jotunland_komfort_temperatur" });
     if (rand(day / DAY_MS + 7) > 0.5) {
-      list.push({ when: at(day, 18.5), entity_id: "input_select.ac_thor_modus", state: "Hand", context_user_id: "demo" });
+      list.push({ when: at(day, 18.5), entity_id: "input_boolean.ac_thor_manual_override", state: "on", context_user_id: "demo" });
       list.push({ when: at(day, 18.5), name: "Jotunland AC THOR", message: "Hand: Sollwert 3000 W", entity_id: "sensor.ac_thor_leistung" });
       list.push({ when: at(day, 18.9), name: "Jotunland AC THOR", message: "Speicher voll (Messwert 60 °C) → Sollwert 0 W, gilt auch im Handbetrieb", entity_id: "sensor.ac_thor_leistung" });
-      list.push({ when: at(day, 19.2), entity_id: "input_select.ac_thor_modus", state: "Automatik", context_user_id: "demo" });
+      list.push({ when: at(day, 19.2), entity_id: "input_boolean.ac_thor_manual_override", state: "off", context_user_id: "demo" });
     }
     list.push({ when: at(day, 7.2), entity_id: "binary_sensor.fenster_schlafzimmer", state: "on" });
     list.push({ when: at(day, 7.2) + 30, name: "Fenster offen → Heizung aus (Schlafzimmer)", message: "triggered by state of Fenster Schlafzimmer", entity_id: "automation.jotunland_fenster_schlafzimmer", domain: "automation" });

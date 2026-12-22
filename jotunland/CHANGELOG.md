@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.0.0
+Oberfläche von Grund auf überarbeitet (Paket-Version bleibt 9 – keine Neuinstallation nötig)
+
+**Handy**
+- Feste Leiste unten mit Haus, Heizung, Energie, Geräte und Mehr; nichts läuft mehr über den Rand
+  (geprüft bei 320, 393, 820 und 1440 Pixeln)
+- Antippen öffnet ein Blatt von unten: Räume, Batterie, Wallbox, Warmwasser und jedes Gerät mit
+  Bedienung und Verlauf (24 Stunden / 7 Tage)
+- Regler verstellen sich beim Scrollen nicht mehr aus Versehen
+
+**Neu**
+- **Energieverlauf** nach Tag, Woche und Monat: erzeugt, verbraucht, eingespeist, bezogen, Autarkie,
+  Ladestand – aus der Statistik von Home Assistant, auch als Tabelle
+- **Hinweise** auf der Startseite: Rauch, Wasser, Kesselstörung, Thermostat offline, offene Fenster,
+  leere Batterien
+- **Raumblatt** mit Temperaturverlauf (gemessen und Soll) und allen Geräten des Raums
+- Geräte: Farbtemperatur, Rollladenposition, „Lichter aus“ je Raum, Suche nach Name und Raum
+- Das Haus zeigt Tag und Nacht, Wolken und beleuchtete Fenster
+- Stellschrauben nach Thema sortiert; dunkle Darstellung neu abgestimmt
+
+**Zuverlässiger**
+- Nach Handy-Ruhezustand oder Neustart von Home Assistant verbindet sich die Seite selbst neu und
+  sagt solange, dass die Werte nicht aktuell sind
+- Eine geänderte Solltemperatur geht nicht mehr verloren, wenn man die Seite sofort verlässt
+- Jeder Schaltbefehl zeigt „wird übernommen“ und meldet, wenn das Gerät nicht reagiert
+- „Alles aus“ und „Automation jetzt ausführen“ fragen vorher nach
+- Ein Fehler in einer Karte legt nicht mehr die ganze Seite lahm
+- Tage mit Zeitumstellung (23/25 Stunden) werden richtig gerechnet
+
+**Schneller**
+- Ein neuer Messwert zeichnet nur noch die Stelle neu, die ihn zeigt
+- Seiten werden bei Bedarf geladen, Dateien gepackt übertragen und dauerhaft gemerkt
+- Verlauf und Logbuch holen nach dem ersten Laden nur noch das Neue
+
+**Entwicklung:** `npm test` prüft Energiebilanz, Läufe, Hinweise und Zustandsspeicher
+
 ## 0.12.0
 Funk und Rückmeldung der Thermostate (Paket-Version 9)
 - **„keine Rückmeldung“ mit Grund:** bestätigt ein Gerät einen Befehl nicht, steht jetzt dabei,

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useHass } from "../ha/HassContext";
-import { Chips } from "../components/ui";
+import { Segments } from "../components/ui";
 
 /** Erster Start außerhalb von Home Assistant: Server-Adresse und Anmeldeart wählen. */
 export function Connect() {
@@ -12,14 +12,14 @@ export function Connect() {
   return (
     <div className="connect">
       <div className="connect-card">
-        <div className="brand big">Jotunland</div>
+        <div className="brand">Jotunland</div>
         <p className="muted">Mit Home Assistant verbinden</p>
         {status === "error" && <p className="hint bad">{error}</p>}
         <label className="field">
           <span>Home-Assistant-Adresse</span>
           <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://homeassistant.local:8123" />
         </label>
-        <Chips value={mode} onChange={(v) => setMode(v as "auto" | "token")} options={[{ value: "auto", label: "HA-Anmeldung" }, { value: "token", label: "Zugriffstoken" }]} />
+        <Segments label="Anmeldeart" value={mode} onChange={(v) => setMode(v as "auto" | "token")} options={[{ value: "auto", label: "HA-Anmeldung" }, { value: "token", label: "Zugriffstoken" }]} />
         {mode === "token" && (
           <label className="field">
             <span>Langlebiges Zugriffstoken</span>
@@ -29,7 +29,7 @@ export function Connect() {
         <button type="button" className="btn primary" disabled={!url || (mode === "token" && !token)} onClick={() => applySettings({ mode, url: url.trim(), token: mode === "token" ? token.trim() : undefined })}>
           Verbinden
         </button>
-        <button type="button" className="btn ghost" onClick={() => applySettings({ mode: "demo" })}>
+        <button type="button" className="btn" onClick={() => applySettings({ mode: "demo" })}>
           Erst mal die Demo ansehen
         </button>
       </div>

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHass } from "./ha/HassContext";
+import { onReset, store } from "./ha/store";
 import { norm } from "./discovery";
 
 /* ------------------------------------------------------------------------- *
@@ -19,7 +20,13 @@ export interface Run {
 type HistoryPoint = { s: string; lu: number; lc?: number };
 type HistoryResult = Record<string, HistoryPoint[]>;
 
-export const DAY = 86_400_000;
+/** Beginn des Kalendertags n Tage später – Tage mit Zeitumstellung haben 23 oder 25 Stunden */
+export function addDays(ms: number, n: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + n);
+  return d.getTime();
+}
 
 export function startOfDay(ms: number): number {
   const d = new Date(ms);
@@ -76,7 +83,7 @@ export function fmtDay(ms: number): string {
   const today = startOfDay(Date.now());
   const day = startOfDay(ms);
   if (day === today) return "Heute";
-  if (day === today - DAY) return "Gestern";
+  if (day === addDays(today, -1)) return "Gestern";
   return new Date(ms).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" });
 }
 
@@ -91,64 +98,141 @@ export function useToday(): number {
   return today;
 }
 
-/** Läufe mehrerer Leistungssensoren ab `from`. Aktualisiert sich jede Minute. */
-export function useRuns(entityIds: (string | undefined)[], from: number, thresholdW = 30) {
-  const { ws, entities, status } = useHass();
-  // Einheiten (W/kW) aktuell lesen, ohne bei jeder Zustandsänderung neu zu laden
-  const entitiesRef = useRef(entities);
-  entitiesRef.current = entities;
-  const ids = entityIds.filter((x): x is string => !!x);
-  const key = ids.join(",");
-  const [runs, setRuns] = useState<Record<string, Run[]>>({});
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
-  // Nur die Antwort der jüngsten Anfrage zählt – ältere (anderer Zeitraum) verwerfen
-  const request = useRef(0);
+/* --------------------------------------------------------- Messreihen ---- */
 
-  const load = useCallback(async () => {
-    const req = ++request.current;
-    if (!ids.length || status !== "connected") return setLoading(false);
-    setLoading(true);
-    setError(undefined);
-    try {
-      const now = Date.now();
+export interface Sample {
+  t: number;
+  s: string;
+}
+
+/**
+ * Verlauf je Entität im Speicher. Nach dem ersten Laden wird nur noch das Neue geholt –
+ * sonst liest Home Assistant jede Minute dieselben Tage von der SD-Karte.
+ */
+interface Cached {
+  from: number;
+  until: number;
+  samples: Sample[];
+}
+const cache = new Map<string, Cached>();
+// andere Verbindung (Demo beendet, neu angemeldet) → anderes Haus
+onReset.add(() => {
+  cache.clear();
+  logbook = undefined;
+});
+/** Spät geschriebene Werte: der Recorder speichert gebündelt, deshalb ein Stück überlappen */
+const OVERLAP_MS = 60_000;
+
+type Ws = <T>(msg: Record<string, unknown>) => Promise<T>;
+
+export function mergeSamples(old: Sample[], fresh: Sample[], since: number): Sample[] {
+  if (!fresh.length) return old;
+  const keep = old.filter((x) => x.t < since);
+  // Der erste neue Punkt ist der Zustand *am* Beginn der Abfrage – nur behalten, wenn er etwas Neues sagt
+  const last = keep[keep.length - 1];
+  const rest = fresh.filter((x, i) => !(i === 0 && last && x.s === last.s));
+  return [...keep, ...rest];
+}
+
+export async function loadSamples(ws: Ws, ids: string[], from: number): Promise<Record<string, Sample[]>> {
+  const now = Date.now();
+  // unveränderte Vorgeschichte wiederverwenden, wenn sie weit genug zurückreicht
+  const groups = new Map<number, string[]>();
+  for (const id of ids) {
+    const c = cache.get(id);
+    const start = c && c.from <= from ? Math.max(from, c.until - OVERLAP_MS) : from;
+    groups.set(start, [...(groups.get(start) ?? []), id]);
+  }
+  await Promise.all(
+    [...groups].map(async ([start, list]) => {
       const res = await ws<HistoryResult>({
         type: "history/history_during_period",
-        start_time: new Date(from).toISOString(),
+        start_time: new Date(start).toISOString(),
         end_time: new Date(now).toISOString(),
-        entity_ids: ids,
+        entity_ids: list,
         minimal_response: true,
         no_attributes: true,
         significant_changes_only: false,
       });
-      if (req !== request.current) return;
-      const out: Record<string, Run[]> = {};
-      for (const id of ids) {
-        const unit = String(entitiesRef.current[id]?.attributes.unit_of_measurement ?? "W");
-        const factor = unit === "kW" ? 1000 : unit === "MW" ? 1e6 : 1;
-        const points = (res[id] ?? [])
-          .map((p) => ({ t: Math.max(from, (p.lc ?? p.lu) * 1000), w: Number(p.s) * factor }))
-          .map((p) => ({ ...p, w: isFinite(p.w) ? p.w : 0 }));
-        out[id] = computeRuns(points, now, thresholdW);
+      for (const id of list) {
+        const fresh = (res[id] ?? []).map((p) => ({ t: Math.max(start, (p.lc ?? p.lu) * 1000), s: p.s }));
+        const c = cache.get(id);
+        if (c && c.from <= from) cache.set(id, { from: c.from, until: now, samples: mergeSamples(c.samples, fresh, start) });
+        else cache.set(id, { from, until: now, samples: fresh });
       }
-      setRuns(out);
+    }),
+  );
+  const out: Record<string, Sample[]> = {};
+  for (const id of ids) {
+    const all = cache.get(id)?.samples ?? [];
+    // Wert zu Beginn des Zeitraums mitnehmen
+    let i = all.findIndex((x) => x.t > from);
+    if (i < 0) i = all.length;
+    const before = i > 0 ? [{ t: from, s: all[i - 1].s }] : [];
+    out[id] = [...before, ...all.slice(i)];
+  }
+  return out;
+}
+
+/** Lädt beim Öffnen und danach jede Minute – aber nur, solange die Seite zu sehen ist */
+function usePolling(load: () => void, ms = 60_000) {
+  useEffect(() => {
+    load();
+    const visible = () => document.visibilityState === "visible" && load();
+    const timer = window.setInterval(visible, ms);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [load, ms]);
+}
+
+/** Verlauf mehrerer Entitäten ab `from` */
+export function useSamples(entityIds: (string | undefined)[], from: number) {
+  const { ws, status } = useHass();
+  const key = entityIds.filter(Boolean).join(",");
+  const [data, setData] = useState<{ key: string; from: number; samples: Record<string, Sample[]>; until: number }>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+  // Nur die Antwort der jüngsten Anfrage zählt – ältere (anderer Zeitraum) verwerfen
+  const request = useRef(0);
+  const load = useCallback(async () => {
+    const req = ++request.current;
+    if (!key || status !== "connected") return setLoading(false);
+    setLoading(true);
+    try {
+      const samples = await loadSamples(ws, key.split(","), from);
+      if (req !== request.current) return;
+      setData({ key, from, samples, until: Date.now() });
+      setError(undefined);
     } catch (err) {
-      if (req === request.current) setError(err instanceof Error ? err.message : "Verlauf nicht lesbar");
+      if (req === request.current) setError((err as { message?: string })?.message ?? "Verlauf nicht lesbar");
     } finally {
       if (req === request.current) setLoading(false);
     }
-  }, [key, from, thresholdW, status, ws]);
+  }, [key, from, status, ws]);
+  useEffect(() => () => void request.current++, [load]);
+  usePolling(load);
+  // Antwort zu anderen Entitäten oder anderem Zeitraum nie unter der neuen Überschrift zeigen
+  const current = data && data.key === key && data.from === from ? data : undefined;
+  return { samples: current?.samples, until: current?.until ?? Date.now(), loading, error, reload: load };
+}
 
-  useEffect(() => {
-    load();
-    const timer = window.setInterval(load, 60_000);
-    return () => {
-      window.clearInterval(timer);
-      request.current++; // laufende Anfrage verwerfen
-    };
-  }, [load]);
-
-  return { runs, loading, error, reload: load };
+/** Läufe mehrerer Leistungssensoren ab `from`. Aktualisiert sich jede Minute. */
+export function useRuns(entityIds: (string | undefined)[], from: number, thresholdW = 30) {
+  const { samples, until, loading, error, reload } = useSamples(entityIds, from);
+  const runs = useMemo(() => {
+    const out: Record<string, Run[]> = {};
+    for (const [id, list] of Object.entries(samples ?? {})) {
+      const unit = String(store.states[id]?.attributes.unit_of_measurement ?? "W");
+      const factor = unit === "kW" ? 1000 : unit === "MW" ? 1e6 : 1;
+      const points = list.map((p) => ({ t: p.t, w: Number(p.s) * factor })).map((p) => ({ ...p, w: isFinite(p.w) ? p.w : 0 }));
+      out[id] = computeRuns(points, until, thresholdW);
+    }
+    return out;
+  }, [samples, until, thresholdW]);
+  return { runs, loaded: !!samples, loading, error, reload };
 }
 
 /* --------------------------------------------------------- Ereignisse ---- */
@@ -294,37 +378,44 @@ export function stateText(s: string): string {
   return STATE_DE[s] ?? s;
 }
 
+/** Logbuch im Speicher – nach dem ersten Laden wird nur das Neue geholt */
+let logbook: { from: number; until: number; entries: LogbookEntry[] } | undefined;
+
+async function loadLogbook(ws: Ws, from: number): Promise<LogbookEntry[]> {
+  const now = Date.now();
+  const cached = logbook && logbook.from <= from ? logbook : undefined;
+  const start = cached ? Math.max(from, cached.until - OVERLAP_MS) : from;
+  const list = await ws<LogbookEntry[]>({ type: "logbook/get_events", start_time: new Date(start).toISOString(), end_time: new Date(now).toISOString() });
+  const entries = cached ? [...cached.entries.filter((e) => e.when * 1000 < start), ...list.filter((e) => e.when * 1000 >= start)] : list;
+  logbook = { from: cached?.from ?? from, until: now, entries };
+  return entries.filter((e) => e.when * 1000 >= from);
+}
+
 export function useLogbook(from: number) {
   const { ws, status } = useHass();
-  const [entries, setEntries] = useState<LogbookEntry[]>([]);
+  const [data, setData] = useState<{ from: number; entries: LogbookEntry[] }>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
-  // Nur die Antwort der jüngsten Anfrage zählt – ältere (anderer Zeitraum) verwerfen
   const request = useRef(0);
 
   const load = useCallback(async () => {
     const req = ++request.current;
     if (status !== "connected") return setLoading(false);
     setLoading(true);
-    setError(undefined);
     try {
-      const list = await ws<LogbookEntry[]>({ type: "logbook/get_events", start_time: new Date(from).toISOString(), end_time: new Date().toISOString() });
-      if (req === request.current) setEntries(list);
+      const entries = await loadLogbook(ws, from);
+      if (req !== request.current) return;
+      setData({ from, entries });
+      setError(undefined);
     } catch (err) {
-      if (req === request.current) setError(err instanceof Error ? err.message : "Logbuch nicht lesbar");
+      if (req === request.current) setError((err as { message?: string })?.message ?? "Logbuch nicht lesbar");
     } finally {
       if (req === request.current) setLoading(false);
     }
   }, [from, status, ws]);
-
-  useEffect(() => {
-    load();
-    const timer = window.setInterval(load, 60_000);
-    return () => {
-      window.clearInterval(timer);
-      request.current++; // laufende Anfrage verwerfen
-    };
-  }, [load]);
-
-  return { entries, loading, error, reload: load };
+  useEffect(() => () => void request.current++, [load]);
+  usePolling(load);
+  const current = data?.from === from ? data : undefined;
+  return { entries: current?.entries ?? EMPTY, loaded: !!current, loading, error, reload: load };
 }
+const EMPTY: LogbookEntry[] = [];

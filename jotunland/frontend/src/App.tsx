@@ -1,100 +1,180 @@
-import { useEffect, useState } from "react";
-import { Flame, History, House, Lightbulb, Settings, Workflow, Zap } from "lucide-react";
-import { HassProvider, useHass } from "./ha/HassContext";
+import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
+import { Flame, History, House, Lightbulb, LoaderCircle, Menu, Settings, Workflow, X, Zap, type LucideIcon } from "lucide-react";
+import { dismissToast, HassProvider, useHass, useToasts } from "./ha/HassContext";
+import { reloadAll, servedViaIngress } from "./ha/connection";
+import { AskHost, Guard, Skeleton } from "./components/ui";
+import { sheetStore } from "./components/sheets";
 import { Overview } from "./views/Overview";
-import { Heating } from "./views/Heating";
-import { Energy } from "./views/Energy";
-import { Devices } from "./views/Devices";
-import { Automations } from "./views/Automations";
-import { Setup } from "./views/Setup";
-import { History as HistoryView } from "./views/History";
-import { Connect } from "./views/Connect";
-import { servedViaIngress } from "./ha/connection";
 
-const ROUTES = [
+// Die Startseite ist sofort da, alles andere wird nachgeladen (und im Leerlauf schon vorgeholt)
+const loadHeating = () => import("./views/Heating");
+const loadEnergy = () => import("./views/Energy");
+const loadDevices = () => import("./views/Devices");
+const loadSheets = () => import("./components/EntitySheet");
+const Heating = lazy(() => loadHeating().then((m) => ({ default: m.Heating })));
+const Energy = lazy(() => loadEnergy().then((m) => ({ default: m.Energy })));
+const Devices = lazy(() => loadDevices().then((m) => ({ default: m.Devices })));
+const Automations = lazy(() => import("./views/Automations").then((m) => ({ default: m.Automations })));
+const Setup = lazy(() => import("./views/Setup").then((m) => ({ default: m.Setup })));
+const HistoryView = lazy(() => import("./views/History").then((m) => ({ default: m.History })));
+const More = lazy(() => import("./views/More").then((m) => ({ default: m.More })));
+const Connect = lazy(() => import("./views/Connect").then((m) => ({ default: m.Connect })));
+const SheetHost = lazy(loadSheets);
+
+interface Route {
+  path: string;
+  label: string;
+  icon: LucideIcon;
+  view: ComponentType<{ sub: string[] }>;
+  /** steht auf dem Handy unter „Mehr“ */
+  more?: boolean;
+}
+const ROUTES: Route[] = [
   { path: "", label: "Haus", icon: House, view: Overview },
   { path: "heizung", label: "Heizung", icon: Flame, view: Heating },
   { path: "energie", label: "Energie", icon: Zap, view: Energy },
   { path: "geraete", label: "Geräte", icon: Lightbulb, view: Devices },
-  { path: "verlauf", label: "Verlauf", icon: History, view: HistoryView },
-  { path: "automationen", label: "Automationen", short: "Abläufe", icon: Workflow, view: Automations },
-  { path: "einrichtung", label: "Einrichtung", short: "Setup", icon: Settings, view: Setup },
+  { path: "verlauf", label: "Verlauf", icon: History, view: HistoryView, more: true },
+  { path: "automationen", label: "Automationen", icon: Workflow, view: Automations, more: true },
+  { path: "einrichtung", label: "Einrichtung", icon: Settings, view: Setup, more: true },
 ];
+const MORE: Route = { path: "mehr", label: "Mehr", icon: Menu, view: More };
+
+const readRoute = () => window.location.hash.replace(/^#\/?/, "").split("/");
+/** Scrollposition je Seite: zurück zur Liste heißt zurück an dieselbe Stelle */
+const scrollAt = new Map<string, number>();
 
 function useRoute() {
-  const read = () => window.location.hash.replace(/^#\/?/, "");
-  const [route, setRoute] = useState(read);
+  const [route, setRoute] = useState(readRoute);
   useEffect(() => {
+    let current = readRoute()[0];
+    const remember = () => scrollAt.set(current, window.scrollY);
     const on = () => {
-      setRoute(read());
-      window.scrollTo(0, 0);
+      const next = readRoute();
+      const same = next[0] === current;
+      current = next[0];
+      setRoute(next);
+      if (!same) requestAnimationFrame(() => window.scrollTo(0, scrollAt.get(current) ?? 0));
     };
+    window.addEventListener("scroll", remember, { passive: true });
     window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
+    return () => {
+      window.removeEventListener("scroll", remember);
+      window.removeEventListener("hashchange", on);
+    };
   }, []);
   return route;
 }
 
+function Toasts() {
+  const toasts = useToasts();
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className="toast" data-tone={t.tone}>
+          <span>{t.text}</span>
+          <button type="button" className="icon-btn" aria-label="Meldung schließen" onClick={() => dismissToast(t.id)}><X size={16} /></button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Kurze Abbrüche (Handy entsperrt) heilen in unter einer Sekunde – erst danach etwas anzeigen */
+function useLate(active: boolean, ms: number) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!active) return setLate(false);
+    const t = window.setTimeout(() => setLate(true), ms);
+    return () => window.clearTimeout(t);
+  }, [active, ms]);
+  return late;
+}
+
+function Loading({ error, onEdit }: { error?: string; onEdit?: () => void }) {
+  const late = useLate(true, 4000);
+  return (
+    <div className="view" aria-busy="true">
+      <Skeleton h={44} className="skeleton-title" />
+      {(late || error) && (
+        <div className="notice" role="status">
+          <LoaderCircle size={18} className="spin" />
+          <span>{error ? `${error}. Neuer Versuch läuft.` : "Home Assistant antwortet noch nicht. Startet es gerade neu, dauert das ein bis zwei Minuten."}</span>
+          {error && onEdit && <button type="button" className="btn small" onClick={onEdit}>Verbindung ändern</button>}
+        </div>
+      )}
+      <Skeleton h={320} />
+      <div className="metrics">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} h={104} />)}</div>
+    </div>
+  );
+}
+
+function Sheets() {
+  // erst laden, wenn das erste Blatt aufgeht
+  return sheetStore.use() ? <Suspense fallback={null}><SheetHost /></Suspense> : null;
+}
+
 function Shell() {
-  const { status, error, isDemo, config, toasts, addon, settings } = useHass();
-  const route = useRoute();
+  const { status, error, isDemo, config, addon, settings, ready, applySettings } = useHass();
+  const [page, ...sub] = useRoute();
   // Als Add-on (Ingress) verbindet der Server – Adresse/Token einzugeben ergibt dort keinen Sinn
   const viaAddon = !!addon || servedViaIngress();
   const [editConn, setEditConn] = useState(false);
   useEffect(() => setEditConn(false), [settings]);
-  if (!viaAddon && (status === "setup" || status === "error" || editConn)) return <Connect />;
-  if (viaAddon && status === "error") {
+  const lost = useLate(status === "reconnecting", 1500);
+  useEffect(() => {
+    if (!ready) return;
+    const t = window.setTimeout(() => void Promise.allSettled([loadHeating(), loadEnergy(), loadDevices(), loadSheets()]), 1200);
+    return () => window.clearTimeout(t);
+  }, [ready]);
+
+  if (!viaAddon && (status === "setup" || status === "error" || editConn)) return <Suspense fallback={null}><Connect /></Suspense>;
+  if (viaAddon && status === "error")
     return (
       <div className="connect">
         <div className="connect-card">
-          <div className="brand big">{config.title}</div>
-          <p className="hint bad">{error ?? "Verbindung zu Home Assistant verloren"}</p>
-          <button type="button" className="btn primary" onClick={() => window.location.reload()}>
-            Neu anmelden
-          </button>
+          <div className="brand">{config.title}</div>
+          <p>{error ?? "Verbindung zu Home Assistant verloren"}</p>
+          <button type="button" className="btn primary" onClick={reloadAll}>Neu laden</button>
         </div>
       </div>
     );
-  }
-  const waiting = status === "connecting" || status === "setup";
-  const current = ROUTES.find((r) => r.path === route) ?? ROUTES[0];
+
+  const current = [...ROUTES, MORE].find((r) => r.path === page) ?? ROUTES[0];
   const View = current.view;
+  const link = (r: Route, cls: string, active = r === current) => (
+    <a key={r.path} href={`#/${r.path}`} className={`${cls} ${active ? "active" : ""}`} aria-current={active ? "page" : undefined}>
+      <r.icon size={22} />
+      <span>{r.label}</span>
+    </a>
+  );
 
   return (
     <div className="shell">
       <nav className="nav" aria-label="Hauptnavigation">
-        <div className="brand"><span>{config.title}</span></div>
-        {ROUTES.map((r) => (
-          <a key={r.path} href={`#/${r.path}`} className={r === current ? "active" : ""} aria-current={r === current ? "page" : undefined}>
-            <r.icon size={20} />
-            <span className={"short" in r ? "long" : undefined}>{r.label}</span>
-            {"short" in r && <span className="short">{r.short}</span>}
-          </a>
-        ))}
-        <div className={`conn conn-${status}`}>
-          <span className="dot" />
-          {isDemo ? "Demo" : status === "connected" ? "Verbunden" : status === "reconnecting" ? "Verbinde neu …" : "Verbinde …"}
-        </div>
+        <div className="brand">{config.title}</div>
+        {ROUTES.map((r) => link(r, r.more ? "side" : ""))}
+        {link(MORE, "tab", current === MORE || !!current.more)}
+        <div className={`conn conn-${status}`}><span className="dot" />{isDemo ? "Demo" : status === "connected" ? "Verbunden" : status === "reconnecting" ? "Verbinde neu …" : "Verbinde …"}</div>
       </nav>
-      <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className="toast" data-tone={t.tone}>{t.text}</div>
-        ))}
-      </div>
       <main className="main">
-        {isDemo && <div className="demo-banner">Demo-Modus: simulierte Daten. Unter Einrichtung → Verbindung beenden.</div>}
-        {waiting ? (
-          <div className="loading">
-            Verbinde mit Home Assistant …
-            {error && <p className="hint bad">{error} – neuer Versuch läuft</p>}
-            {error && !viaAddon && (
-              <button type="button" className="btn ghost" onClick={() => setEditConn(true)}>
-                Verbindung ändern
-              </button>
-            )}
+        {isDemo && (
+          <div className="notice">
+            <span>Demo mit simulierten Daten</span>
+            <button type="button" className="btn small" onClick={() => applySettings(null)}>Beenden</button>
           </div>
+        )}
+        {lost && ready && (
+          <div className="notice warn" role="status"><LoaderCircle size={18} className="spin" /><span>Verbindung unterbrochen – die Werte sind nicht aktuell. Verbinde neu …</span></div>
+        )}
+        {ready ? (
+          <Guard key={current.path} name={current.label}>
+            <Suspense fallback={<div className="view"><Skeleton h={44} className="skeleton-title" /><Skeleton h={260} /></div>}>
+              <View sub={sub} />
+            </Suspense>
+          </Guard>
         ) : (
-          <View />
+          <Loading error={error} onEdit={viaAddon ? undefined : () => setEditConn(true)} />
         )}
       </main>
     </div>
@@ -105,6 +185,9 @@ export default function App() {
   return (
     <HassProvider>
       <Shell />
+      <Sheets />
+      <AskHost />
+      <Toasts />
     </HassProvider>
   );
 }

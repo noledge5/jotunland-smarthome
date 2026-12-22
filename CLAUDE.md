@@ -23,6 +23,12 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
   server/jotunland_server.py    liefert Oberfläche aus, WebSocket-Proxy, installiert das Paket
   frontend/                     React/Vite/TypeScript
     src/discovery.ts            Erkennungsregeln (SLOTS) für Geräte → Funktionen
+    src/ha/store.ts             Zustände außerhalb von React – Komponenten abonnieren nur, was sie zeigen
+                                (useEntityById, useStates); nie alle Zustände in den Kontext legen
+    src/energy.ts, history.ts   Energiebilanz und -statistik, Läufe, Logbuch
+    src/components/             ui (Grundbausteine), controls (Geräte), systems (Batterie, Wallbox, AC THOR,
+                                Kessel), charts, sheets/EntitySheet (Blätter), houseArt (Hausbild)
+    src/tests/                  Unit-Tests (vitest)
     src/haPackage.ts            füllt Platzhalter im Paket mit den erkannten entity_ids
   homeassistant/packages/jotunland.yaml   Vorlage mit Platzhaltern sensor.anpassen_… –
                                           Kopfzeile "jotunland-package-version" bei Änderungen erhöhen
@@ -86,7 +92,7 @@ Wichtig: `check_config` von Home Assistant meldet fehlerhafte Automationen und T
 - `configuration.yaml` in Home Assistant nicht per SSH ändern – das Add-on richtet `packages` ein.
 - Nie `.env.local`, Tokens, `secrets.yaml` oder `lokal/` committen oder in Logs ausgeben. In
   `jotunland/haus/` keine IP-Adressen, Passwörter oder Tokens – nur `!secret`.
-- Vor dem Commit: `cd jotunland/frontend && npm run build` (Typprüfung) und bei Paketänderungen
+- Vor dem Commit: `cd jotunland/frontend && npm run build` (Typprüfung) und `npm test`, bei Paketänderungen
   `node tools/ha.mjs validate jotunland/homeassistant/packages/jotunland.yaml`.
 - Nach Änderungen am Add-on `version` in `jotunland/config.yaml` erhöhen und `CHANGELOG.md`
   ergänzen – sonst bietet Home Assistant kein Update an.

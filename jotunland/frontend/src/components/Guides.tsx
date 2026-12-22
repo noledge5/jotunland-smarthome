@@ -1,5 +1,5 @@
-import { ExternalLink } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronRight, ExternalLink } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
 
 /**
  * Anleitungen je Gerät – aus Hersteller- und Community-Dokumentation zusammengefasst (Stand Oktober 2026).
@@ -132,15 +132,18 @@ const GUIDES: Guide[] = [
   },
 ];
 
-export function Guides() {
+export function Guides({ open }: { open?: string }) {
+  useEffect(() => {
+    if (open) document.getElementById(`anleitung-${open}`)?.scrollIntoView({ block: "start" });
+  }, [open]);
   return (
     <div className="guides">
       <p className="hint">Kurzfassungen für die Geräte in diesem Haus, aus Hersteller- und Community-Anleitungen zusammengetragen. Die Links führen zum Original.</p>
       {GUIDES.map((g) => (
-        <details key={g.id} className="guide" id={`anleitung-${g.id}`}>
+        <details key={g.id} className="guide card" id={`anleitung-${g.id}`} open={g.id === open}>
           <summary>
-            <span className="guide-title">{g.title}</span>
-            <span className="guide-sub">{g.sub}</span>
+            <span><b>{g.title}</b><small>{g.sub}</small></span>
+            <ChevronRight size={18} className="chev" />
           </summary>
           <ol>{g.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
           {g.tips && (

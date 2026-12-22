@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Loader2, RefreshCw } from "lucide-react";
-import { useHass } from "../ha/HassContext";
-import { Badge } from "../components/ui";
+import { errorText, useHass } from "../ha/HassContext";
+import { useEntityById } from "../ha/store";
+import { ask, Badge } from "../components/ui";
 import { SLOTS } from "../discovery";
 import { HELPER_MARKER, useSetupActions, useSetupState } from "../setup";
 
@@ -14,9 +15,9 @@ const INTEGRATION_HINTS: Record<string, ReactNode> = {
       (IP des Envoy und Enlighten-Zugang bereithalten).
     </>
   ),
-  Wallbox: "go-e: in der go-e App unter Internet → Erweiterte Einstellungen „HTTP API v2“ aktivieren, dann in HACS „go-eCharger (APIv2)“ installieren und einrichten.",
-  "AC THOR": "my-PV: in HACS nach „my-PV“ suchen – oder mit Claude Code auf deinem PC direkt per IP anbinden (siehe README).",
-  Pelletkessel: "Fröling: in HACS nach „Fröling“ suchen (Fröling Connect) – oder mit Claude Code auf deinem PC anbinden.",
+  Wallbox: <>Die eProWallbox verbindet sich per OCPP mit Home Assistant – <a className="link" href="#/einrichtung/anleitungen/wallbox">Schritt für Schritt</a>.</>,
+  "AC THOR": <>Der AC THOR wird per Modbus TCP angebunden – <a className="link" href="#/einrichtung/anleitungen/acthor">Anleitung</a>.</>,
+  Pelletkessel: <>Zwei Wege führen zum Fröling-Kessel – <a className="link" href="#/einrichtung/anleitungen/froeling">Anleitung</a>.</>,
 };
 
 function Step({ n, done, title, children, actions }: { n: number; done: boolean; title: string; children?: ReactNode; actions?: ReactNode }) {
@@ -44,7 +45,7 @@ function SecretsForm({ names }: { names: string[] }) {
       notify("Gespeichert in secrets.yaml", "ok");
       await refreshAddon();
     } catch (err) {
-      notify(err instanceof Error ? err.message : String(err), "bad");
+      notify(errorText(err), "bad");
     } finally {
       setBusy(false);
     }
@@ -67,25 +68,26 @@ function SecretsForm({ names }: { names: string[] }) {
 
 /** Schritt für Schritt zum fertigen Zuhause – jeder offene Punkt mit Ein-Klick-Aktion. */
 export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
-  const { status, entities, devices, addon, isDemo, callService, registryAvailable, refreshAddon } = useHass();
+  const { status, infos, devices, addon, isDemo, callService, registryAvailable, refreshAddon } = useHass();
   const st = useSetupState();
   const act = useSetupActions();
   const [busy, setBusy] = useState<string>();
   const [result, setResult] = useState<{ ok: boolean; text: string; steps?: string[] }>();
   const [restarting, setRestarting] = useState(false);
   const sawDisconnect = useRef(false);
+  const mode = useEntityById(HELPER_MARKER);
 
   // Nach der Installation startet HA neu: warten, bis die Verbindung wieder steht
   useEffect(() => {
     if (!restarting) return;
     if (status === "reconnecting") sawDisconnect.current = true;
-    if (status === "connected" && sawDisconnect.current && entities[HELPER_MARKER]) {
+    if (status === "connected" && sawDisconnect.current && mode) {
       setRestarting(false);
       sawDisconnect.current = false;
       refreshAddon();
       setResult({ ok: true, text: "Home Assistant ist neu gestartet – die Automationen laufen. Die Startwerte werden automatisch gesetzt." });
     }
-  }, [restarting, status, entities, refreshAddon]);
+  }, [restarting, status, mode, refreshAddon]);
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -94,24 +96,24 @@ export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
       await fn();
     } catch (err) {
       const data = (err as { data?: { steps?: string[] } }).data;
-      setResult({ ok: false, text: err instanceof Error ? err.message : String(err), steps: data?.steps });
+      setResult({ ok: false, text: errorText(err), steps: data?.steps });
     } finally {
       setBusy(undefined);
     }
   };
 
-  const install = () =>
-    run("install", async () => {
-      if (!confirm("Automationen jetzt installieren? Home Assistant wird dafür einmal neu gestartet (ca. 1 Minute). Vorher wird eine Sicherung angelegt.")) return;
-      const res = await act.installPackage(st.pkg.yaml);
+  const install = async () => {
+    const pkg = st.pkg;
+    if (!pkg || !(await ask({ title: "Automationen installieren?", text: "Home Assistant wird dafür einmal neu gestartet (etwa eine Minute). Vorher wird eine Sicherung angelegt.", action: "Installieren" }))) return;
+    await run("install", async () => {
+      const res = await act.installPackage(pkg.yaml);
       setResult({ ok: true, text: "Installiert.", steps: res.steps });
       if (res.restarting) {
         sawDisconnect.current = false;
         setRestarting(true);
       }
     });
-
-  const mode = entities[HELPER_MARKER];
+  };
   const found = st.groups.filter((g) => g.found).length;
   let n = 0;
 
@@ -124,7 +126,7 @@ export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
       </p>
       <ol className="steps">
         <Step n={++n} done={status === "connected"} title="Mit Home Assistant verbunden">
-          {Object.keys(entities).length} Entitäten, {Object.keys(devices).length} Geräte
+          {infos.length} Entitäten, {Object.keys(devices).length} Geräte
           {addon ? " · als Add-on, automatisch angemeldet" : isDemo ? " · Demo-Modus" : ""}
         </Step>
 
@@ -132,11 +134,11 @@ export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
           n={++n}
           done={found === st.groups.length}
           title={`Geräte erkannt (${found} von ${st.groups.length})`}
-          actions={<button type="button" className="btn small" onClick={() => goTo("mapping")}>Zuordnung ansehen</button>}
+          actions={<button type="button" className="btn small" onClick={() => goTo("zuordnung")}>Zuordnung ansehen</button>}
         >
-          <div className="chips">
+          <div className="badges">
             {st.groups.map((g) => (
-              <Badge key={g.group} tone={g.found ? "ok" : "bad"}>{g.found ? "✓" : "✗"} {g.group}</Badge>
+              <Badge key={g.group} tone={g.found ? "ok" : "bad"}>{g.group}{g.found ? "" : " fehlt"}</Badge>
             ))}
           </div>
           {st.groups
@@ -169,7 +171,7 @@ export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
                 >
                   {busy === "names" ? <Loader2 size={14} className="spin" /> : <Check size={14} />} Alle übernehmen
                 </button>
-                <button type="button" className="btn small" onClick={() => goTo("devices")}>Einzeln ansehen</button>
+                <button type="button" className="btn small" onClick={() => goTo("namen")}>Einzeln ansehen</button>
               </>
             )
           }
@@ -189,18 +191,18 @@ export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
             st.packageCurrent ? (
               // Zuordnung geändert, ohne dass das Add-on es erkennt? Dann von Hand neu einspielen.
               addon?.setup.automatic && (
-                <button type="button" className="btn small" disabled={!!busy || restarting} onClick={install}>
+                <button type="button" className="btn small" disabled={!!busy || restarting || !st.pkg} onClick={install}>
                   {busy === "install" || restarting ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
                   {restarting ? " Home Assistant startet neu …" : " Neu installieren"}
                 </button>
               )
             ) : (addon && addon.setup.automatic ? (
-              <button type="button" className="btn primary small" disabled={!!busy || restarting} onClick={install}>
+              <button type="button" className="btn primary small" disabled={!!busy || restarting || !st.pkg} onClick={install}>
                 {busy === "install" || restarting ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
                 {restarting ? " Home Assistant startet neu …" : addon.package.installed ? " Aktualisieren" : " Installieren"}
               </button>
             ) : (
-              <button type="button" className="btn small" onClick={() => goTo("package")}>Paket ansehen / herunterladen</button>
+              <button type="button" className="btn small" onClick={() => goTo("paket")}>Paket ansehen / herunterladen</button>
             ))
           }
         >
@@ -213,8 +215,8 @@ export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
             </p>
           )}
           {addon?.haus && addon.haus.secrets_missing.length > 0 && <SecretsForm names={addon.haus.secrets_missing} />}
-          {st.pkg.missing.length > 0 && !st.packageCurrent && (
-            <p className="hint">Ohne Zuordnung (diese Teile bleiben inaktiv): {st.pkg.missing.map((m) => SLOTS[m]?.label ?? m).join(", ")}</p>
+          {!!st.pkg?.missing.length && !st.packageCurrent && (
+            <p className="hint">Ohne Zuordnung (diese Teile bleiben inaktiv): {st.pkg!.missing.map((m) => SLOTS[m]?.label ?? m).join(", ")}</p>
           )}
           {addon && !addon.setup.automatic && <p className="hint bad">{addon.setup.note}</p>}
           {addon && addon.load_errors?.length > 0 && (
@@ -237,7 +239,7 @@ export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
               )
             }
           >
-            Wallbox 16 A / 3 Phasen, 21 °C komfort, 18 °C abgesenkt, Heizen 6–22 Uhr, Warmwasser mind. 45 °C. Anpassen kannst du alles unter Automationen.
+            Wallbox 16 A / 3 Phasen, 21 °C komfort, 18 °C abgesenkt, Heizen 6–22 Uhr, Warmwasser mind. 45 °C. Anpassen kannst du alles unter Automationen → Stellschrauben.
           </Step>
         )}
 
@@ -248,7 +250,7 @@ export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
             title={mode.state === "Aus" ? "PV-Überschussladen einschalten" : `Wallbox-Modus: ${mode.state}`}
             actions={
               mode.state === "Aus" && (
-                <button type="button" className="btn small" onClick={() => callService("input_select", "select_option", { entity_id: mode.entity_id, option: "PV-Überschuss" })}>
+                <button type="button" className="btn small" onClick={() => callService("input_select", "select_option", { entity_id: mode.entity_id, option: "PV-Überschuss" }).catch(() => undefined)}>
                   Einschalten
                 </button>
               )

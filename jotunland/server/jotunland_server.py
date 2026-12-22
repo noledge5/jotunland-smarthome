@@ -727,6 +727,12 @@ async def enable_sidebar_once() -> None:
         save_state(state)
 
 
+async def cache_headers(request: web.Request, response: web.StreamResponse) -> None:
+    # Dateinamen unter /assets tragen eine Prüfsumme – ein Update bringt neue Namen, also dauerhaft merken
+    if request.path.startswith("/assets/") and response.status in (200, 206, 304):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+
+
 def make_app() -> web.Application:
     app = web.Application(middlewares=[only_ingress], client_max_size=4 * 1024 * 1024)
     app.router.add_get("/", index)
@@ -740,6 +746,8 @@ def make_app() -> web.Application:
     app.router.add_post("/jotunland/secrets", set_secrets)
     if (WWW / "assets").is_dir():
         app.router.add_static("/assets", WWW / "assets")
+
+    app.on_response_prepare.append(cache_headers)
 
     async def start_background(app_: web.Application):
         app_["defaults"] = asyncio.create_task(defaults_loop(app_))

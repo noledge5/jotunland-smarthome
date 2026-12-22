@@ -149,6 +149,29 @@ export async function probeAddon(): Promise<AddonStatus | null> {
   }
 }
 
+/** Lehnt Home Assistant die Ingress-Sitzung ab? (Cookie abgelaufen, z. B. nach langer Pause) */
+export async function sessionExpired(): Promise<boolean> {
+  try {
+    const res = await fetch("./jotunland/status", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    return res.status === 401 || res.status === 403;
+  } catch {
+    return false;
+  }
+}
+
+/** Ganze Home-Assistant-Seite neu laden (erneuert die Ingress-Sitzung), sonst nur Jotunland. */
+export function reloadAll() {
+  try {
+    if (window.top && window.top !== window) {
+      window.top.location.reload();
+      return;
+    }
+  } catch {
+    /* fremde Domain */
+  }
+  window.location.reload();
+}
+
 export async function addonApi<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`./jotunland/${path}`, {
     method: body === undefined ? "GET" : "POST",

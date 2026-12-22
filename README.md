@@ -5,10 +5,10 @@ Sie ist fürs Handy und den Desktop gebaut und zeigt alle Geräte an einem Ort:
 
 | Bereich | Was du siehst & steuerst |
 |---|---|
-| **Übersicht** | Energiefluss (PV → Haus / Netz / Batterie / Wallbox / Warmwasser), Räume, Wallbox, AC THOR, Pelletkessel, Schnellaktionen, Abwesend-Schalter |
+| **Haus** | Hinweise (offene Fenster, leere Batterien, Störungen), das Haus mit laufenden Energieflüssen, Messwerte, Räume, letzte Entscheidungen der Regelungen, Schnellaktionen, Abwesend-Schalter |
 | **Heizung** | Jedes Heizkörperthermostat mit ± Solltemperatur, Modus, Fenster-offen-Hinweis und Batteriewarnung; Fröling-Kessel mit Pufferspeicher; Heizprogramm (Komfort-/Absenkzeiten) |
-| **Energie** | Enphase-PV mit Tagesertrag und Autarkie, Wallbox mit Lademodus (Aus / Sofort / PV-Überschuss / Min + PV), AC THOR / Warmwasser |
-| **Geräte** | Alle Zigbee- und sonstigen Geräte nach Raum gruppiert: Licht (mit Dimmer), Steckdosen, Rollläden, Sensoren. Namen antippen zum Umbenennen |
+| **Energie** | Energiefluss live, Verlauf nach Tag/Woche/Monat mit Autarkie und Ladestand, Batterie, Wallbox mit Lademodus (Aus / Sofort / PV-Überschuss / Min + PV), AC THOR / Warmwasser |
+| **Geräte** | Alle Zigbee- und sonstigen Geräte nach Raum gruppiert: Licht (mit Dimmer), Steckdosen, Rollläden, Sensoren. Antippen öffnet Bedienung, Verlauf und Umbenennen |
 | **Verlauf** | Wann AC THOR und Wallbox gelaufen sind (Zeitstrahl, Dauer, kWh) und was wann passiert ist: Automationen, Entscheidungen der Regelungen, Eingriffe von Hand |
 | **Automationen** | Automationen an/aus und manuell auslösen, Skripte starten, alle Stellschrauben (Temperaturen, Zeiten, Ladestrom …) |
 | **Einrichtung** | Assistent mit Ein-Klick-Aktionen, automatische Geräteerkennung und Zuordnung, Namens- und Raumvorschläge, Installation der Automationen |

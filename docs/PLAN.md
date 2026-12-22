@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 21.11.2026 · Add-on 0.12.0 · Paket-Version 9
+Stand: 22.12.2026 · Add-on 1.0.0 · Paket-Version 9
 
 ## Stand heute
 

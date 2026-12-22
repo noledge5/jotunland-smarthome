@@ -1,24 +1,39 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
+import { TriangleAlert, X } from "lucide-react";
+import { createStore } from "../ha/store";
 
-export function Card({ title, icon: Icon, action, children, className = "", tone }: {
+export type Tone = "sun" | "heat" | "water" | "car" | "battery" | "grid" | "house";
+
+/** Kurzes Tippgefühl: über die Home-Assistant-App (iPhone/Android), sonst Vibration */
+export function haptic(kind: "light" | "success" | "warning" = "light") {
+  try {
+    const top = window.parent as Window & typeof globalThis;
+    top.dispatchEvent(new top.CustomEvent("haptic", { detail: kind }));
+  } catch {
+    /* nicht in Home Assistant eingebettet */
+  }
+}
+
+export function Card({ title, icon: Icon, action, children, className = "", tone, sub }: {
   title?: ReactNode;
+  sub?: ReactNode;
   icon?: LucideIcon;
   action?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   className?: string;
-  tone?: "sun" | "fire" | "water" | "leaf" | "bolt" | "battery";
+  tone?: Tone;
 }) {
   return (
     <section className={`card ${className}`} data-tone={tone}>
       {(title || action) && (
         <header className="card-head">
-          {Icon && (
-            <span className="card-icon">
-              <Icon size={18} />
-            </span>
-          )}
-          <h2>{title}</h2>
+          {Icon && <span className="icon-disc"><Icon size={18} /></span>}
+          <div className="card-title">
+            <h2>{title}</h2>
+            {sub && <small>{sub}</small>}
+          </div>
           {action && <div className="card-action">{action}</div>}
         </header>
       )}
@@ -39,6 +54,7 @@ export function Toggle({ on, onChange, disabled, label, busy }: { on: boolean; o
       disabled={disabled}
       onClick={(ev) => {
         ev.stopPropagation();
+        haptic();
         onChange(!on);
       }}
     >
@@ -57,11 +73,49 @@ export function Stat({ label, value, sub, big }: { label: string; value: ReactNo
   );
 }
 
-export function Chips({ options, value, onChange, disabled }: { options: { value: string; label: ReactNode }[]; value?: string; onChange: (v: string) => void; disabled?: boolean }) {
+/** Segmentierte Auswahl. `scroll`: viele Einträge laufen seitlich, statt umzubrechen. */
+export function Segments({ options, value, onChange, disabled, label, scroll }: {
+  options: { value: string; label: ReactNode }[];
+  value?: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+  label?: string;
+  scroll?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Gewählten Eintrag in den sichtbaren Bereich holen
+  useEffect(() => {
+    const box = ref.current, el = box?.querySelector<HTMLElement>("[aria-checked=true]");
+    if (scroll && box && el) box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, behavior: "smooth" });
+  }, [value, scroll]);
+  const onKey = (e: KeyboardEvent) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step || disabled) return;
+    e.preventDefault();
+    const i = options.findIndex((o) => o.value === value);
+    const next = options[(i + step + options.length) % options.length];
+    onChange(next.value);
+    ref.current?.querySelectorAll<HTMLElement>("[role=radio]")[options.indexOf(next)]?.focus();
+  };
+  // Ohne passende Auswahl (z. B. "unavailable") bleibt die Gruppe trotzdem per Tab erreichbar
+  const current = options.some((o) => o.value === value) ? value : options[0]?.value;
   return (
-    <div className="chips" role="radiogroup">
+    <div ref={ref} className={`segments ${scroll ? "scroll scroll-x" : ""}`} role="radiogroup" aria-label={label} onKeyDown={onKey} style={{ ["--n" as string]: options.length } as CSSProperties}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={`chip ${o.value === value ? "active" : ""}`} disabled={disabled} onClick={() => onChange(o.value)}>
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          tabIndex={o.value === current ? 0 : -1}
+          className="segment"
+          disabled={disabled}
+          onClick={() => {
+            if (o.value === value) return;
+            haptic();
+            onChange(o.value);
+          }}
+        >
           {o.label}
         </button>
       ))}
@@ -69,8 +123,17 @@ export function Chips({ options, value, onChange, disabled }: { options: { value
   );
 }
 
-/** Schieberegler, der erst beim Loslassen an Home Assistant sendet. */
-export function Slider({ value, min, max, step, onCommit, format, disabled }: {
+const clampStep = (v: number, min: number, max: number, step: number) => {
+  const decimals = (String(step).split(".")[1] ?? "").length;
+  return Math.min(max, Math.max(min, Number((min + Math.round((v - min) / step) * step).toFixed(decimals))));
+};
+
+/**
+ * Schieberegler, der erst beim Loslassen sendet. Eigener Regler statt <input type=range>:
+ * auf dem Handy verstellt sich ein range-Regler schon, wenn man nur über ihn hinweg scrollt.
+ * Hier zählt nur eine waagerechte Bewegung oder ein kurzes Antippen.
+ */
+export function Slider({ value, min, max, step, onCommit, format, disabled, label, tone, marks }: {
   value: number;
   min: number;
   max: number;
@@ -78,55 +141,296 @@ export function Slider({ value, min, max, step, onCommit, format, disabled }: {
   onCommit: (v: number) => void | Promise<unknown>;
   format?: (v: number) => string;
   disabled?: boolean;
+  label?: string;
+  tone?: Tone | "warm";
+  marks?: boolean;
 }) {
-  const [local, setLocal] = useState(value);
-  const [dragging, setDragging] = useState(false);
-  useEffect(() => {
-    if (!dragging) setLocal(value);
-  }, [value, dragging]);
-  // Kein gültiger Wert (unavailable/unknown): "–" zeigen, nicht bedienbar, nie senden
-  const valid = Number.isFinite(value) && Number.isFinite(local);
+  const track = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; id: number; active: boolean } | null>(null);
+  const [local, setLocal] = useState<number>();
+  const keyTimer = useRef<number>(undefined);
+  const localRef = useRef<number>(undefined);
+  localRef.current = local;
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+  useEffect(
+    () => () => {
+      // per Tastatur geändert und Seite sofort verlassen: Wert nicht verlieren
+      if (keyTimer.current !== undefined) {
+        window.clearTimeout(keyTimer.current);
+        if (localRef.current !== undefined) void commitRef.current(localRef.current);
+      }
+    },
+    [],
+  );
+
+  const valid = Number.isFinite(value);
   const off = disabled || !valid;
-  const commit = () => {
-    setDragging(false);
-    if (off) return;
-    // Lehnt Home Assistant ab, wieder den echten Wert zeigen
-    if (local !== value) Promise.resolve(onCommit(local)).catch(() => setLocal(value));
+  const shown = local ?? value;
+  const p = valid ? Math.max(0, Math.min(1, (shown - min) / (max - min || 1))) : 0;
+
+  const at = (clientX: number) => {
+    const r = track.current!.getBoundingClientRect();
+    return clampStep(min + Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * (max - min), min, max, step);
   };
+  const commit = (v: number) => {
+    setLocal(undefined);
+    if (v === value) return;
+    haptic();
+    void Promise.resolve(onCommit(v)).catch(() => undefined);
+  };
+  const down = (e: PointerEvent) => {
+    if (off || e.button > 0) return;
+    drag.current = { x: e.clientX, id: e.pointerId, active: e.pointerType === "mouse" };
+    if (drag.current.active) {
+      track.current!.setPointerCapture(e.pointerId);
+      setLocal(at(e.clientX));
+    }
+  };
+  const move = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.active) {
+      if (Math.abs(e.clientX - d.x) < 6) return;
+      d.active = true;
+      track.current!.setPointerCapture(e.pointerId);
+    }
+    setLocal(at(e.clientX));
+  };
+  const up = (e: PointerEvent) => {
+    if (drag.current?.id !== e.pointerId) return;
+    drag.current = null;
+    commit(at(e.clientX));
+  };
+  // Der Browser hat die Geste als Scrollen übernommen → nichts senden
+  const cancel = () => {
+    drag.current = null;
+    setLocal(undefined);
+  };
+  const key = (e: KeyboardEvent) => {
+    if (off) return;
+    const big = Math.max(step, (max - min) / 10);
+    const d = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step, PageUp: big, PageDown: -big }[e.key];
+    const next = e.key === "Home" ? min : e.key === "End" ? max : d === undefined ? undefined : clampStep(shown + d, min, max, step);
+    if (next === undefined) return;
+    e.preventDefault();
+    setLocal(next);
+    window.clearTimeout(keyTimer.current);
+    keyTimer.current = window.setTimeout(() => {
+      keyTimer.current = undefined;
+      commit(next);
+    }, 500);
+  };
+  const text = !valid ? "–" : format ? format(shown) : String(shown);
   return (
-    <div className="slider">
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={valid ? local : min}
-        disabled={off}
-        style={{ ["--p" as string]: `${valid ? ((local - min) / (max - min || 1)) * 100 : 0}%` }}
-        onPointerDown={() => setDragging(true)}
-        onChange={(ev) => setLocal(Number(ev.target.value))}
-        onPointerUp={commit}
-        onKeyUp={commit}
-        onBlur={() => dragging && commit()}
-      />
-      <span className="slider-value">{!valid ? "–" : format ? format(local) : local}</span>
+    <div className={`slider ${off ? "off" : ""} ${local !== undefined ? "active" : ""}`} data-tone={tone}>
+      <div
+        ref={track}
+        className="slider-track"
+        role="slider"
+        tabIndex={off ? -1 : 0}
+        aria-label={label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={valid ? shown : undefined}
+        aria-valuetext={text}
+        aria-disabled={off || undefined}
+        style={{ ["--p" as string]: p } as CSSProperties}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={cancel}
+        onKeyDown={key}
+      >
+        <span className="slider-rail"><span className="slider-fill" /></span>
+        {marks && Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => <i key={i} style={{ ["--m" as string]: i / Math.round((max - min) / step) } as CSSProperties} />)}
+        <span className="slider-thumb" />
+      </div>
+      <output className="slider-value">{text}</output>
     </div>
   );
 }
 
 export function Bar({ value, max = 100, tone }: { value?: number; max?: number; tone?: string }) {
-  const p = value === undefined ? 0 : Math.max(0, Math.min(100, (value / max) * 100));
+  const p = value === undefined ? 0 : Math.max(0, Math.min(1, value / max));
   return (
     <div className="bar" data-tone={tone}>
-      <span style={{ width: `${p}%` }} />
+      <span style={{ transform: `scaleX(${p})` }} />
     </div>
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>;
+export function Empty({ children, icon: Icon }: { children: ReactNode; icon?: LucideIcon }) {
+  return (
+    <div className="empty">
+      {Icon && <Icon size={22} />}
+      <p>{children}</p>
+    </div>
+  );
 }
 
-export function Badge({ children, tone }: { children: ReactNode; tone?: "ok" | "warn" | "bad" | "info" | "muted" }) {
+export function Badge({ children, tone }: { children: ReactNode; tone?: "ok" | "warn" | "bad" | "info" | "muted" | Tone }) {
   return <span className="badge" data-tone={tone}>{children}</span>;
+}
+
+export const Skeleton = ({ h = 120, className = "" }: { h?: number; className?: string }) => <div className={`skeleton ${className}`} style={{ height: h }} aria-hidden="true" />;
+
+/* ------------------------------------------------------------- Dialoge ---- */
+
+let openSheets = 0;
+
+/** Blatt von unten (Handy) bzw. Dialog in der Mitte (Desktop). Wischen nach unten, Esc oder Hintergrund schließt. */
+export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer, size }: {
+  title: ReactNode;
+  sub?: ReactNode;
+  icon?: LucideIcon;
+  tone?: Tone;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  size?: "small";
+}) {
+  const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; t: number } | null>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const app = document.getElementById("root")!;
+    openSheets++;
+    app.inert = true;
+    document.documentElement.classList.add("sheet-open");
+    box.current!.focus({ preventScroll: true });
+    return () => {
+      if (--openSheets === 0) {
+        app.inert = false;
+        document.documentElement.classList.remove("sheet-open");
+      }
+      before?.focus?.({ preventScroll: true });
+    };
+  }, []);
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close.current();
+    } else if (e.key === "Tab") {
+      // Fokus bleibt im Dialog
+      const list = [...box.current!.querySelectorAll<HTMLElement>("button,a[href],input,select,textarea,[tabindex='0']")].filter((x) => !x.hasAttribute("disabled") && x.tabIndex >= 0);
+      const first = list[0], last = list[list.length - 1], active = document.activeElement;
+      if (e.shiftKey && (active === first || active === box.current)) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first?.focus();
+      }
+    }
+  };
+  const grab = {
+    onPointerDown: (e: PointerEvent) => {
+      if ((e.target as Element).closest("button") || e.pointerType === "mouse") return;
+      drag.current = { y: e.clientY, t: Date.now() };
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    onPointerMove: (e: PointerEvent) => {
+      if (drag.current) box.current!.style.transform = `translateY(${Math.max(0, e.clientY - drag.current.y)}px)`;
+    },
+    onPointerUp: (e: PointerEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      drag.current = null;
+      const dy = e.clientY - d.y;
+      if (dy > 110 || (dy > 30 && dy / (Date.now() - d.t) > 0.5)) close.current();
+      else box.current!.style.transform = "";
+    },
+    onPointerCancel: () => {
+      drag.current = null;
+      box.current!.style.transform = "";
+    },
+  };
+
+  return createPortal(
+    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()} onKeyDown={onKey}>
+      <div ref={box} className={`sheet ${size ?? ""}`} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} data-tone={tone}>
+        <header className="sheet-head" {...grab}>
+          {Icon && <span className="icon-disc"><Icon size={20} /></span>}
+          <div className="sheet-title">
+            <h2 id={id}>{title}</h2>
+            {sub && <p>{sub}</p>}
+          </div>
+          <button type="button" className="icon-btn" aria-label="Schließen" onClick={onClose}><X size={20} /></button>
+        </header>
+        <div className="sheet-body">{children}</div>
+        {footer && <footer className="sheet-foot">{footer}</footer>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+interface Ask {
+  title: string;
+  text: ReactNode;
+  action: string;
+  danger?: boolean;
+  resolve: (ok: boolean) => void;
+}
+const askStore = createStore<Ask | null>(null);
+
+/** Rückfrage im eigenen Dialog statt window.confirm (in der HA-App teils unterdrückt) */
+export const ask = (q: Omit<Ask, "resolve">) =>
+  new Promise<boolean>((resolve) => {
+    askStore.get()?.resolve(false);
+    askStore.set({ ...q, resolve });
+  });
+
+export function AskHost() {
+  const q = askStore.use();
+  if (!q) return null;
+  const done = (ok: boolean) => {
+    askStore.set(null);
+    q.resolve(ok);
+  };
+  return (
+    <Sheet
+      title={q.title}
+      size="small"
+      onClose={() => done(false)}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={() => done(false)}>Abbrechen</button>
+          <button type="button" className={`btn ${q.danger ? "danger" : "primary"}`} onClick={() => done(true)}>{q.action}</button>
+        </>
+      }
+    >
+      <p className="muted">{q.text}</p>
+    </Sheet>
+  );
+}
+
+/** Ein Fehler in einer Karte legt nicht die ganze Oberfläche lahm */
+export class Guard extends Component<{ children: ReactNode; name?: string }, { error?: Error }> {
+  state: { error?: Error } = {};
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    console.error(`Jotunland${this.props.name ? ` (${this.props.name})` : ""}:`, error);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="card guard" role="alert">
+        <TriangleAlert size={20} />
+        <div>
+          <strong>{this.props.name ?? "Dieser Bereich"} kann gerade nicht angezeigt werden</strong>
+          <p className="hint">{this.state.error.message}</p>
+        </div>
+        <button type="button" className="btn small" onClick={() => this.setState({ error: undefined })}>Nochmal versuchen</button>
+      </div>
+    );
+  }
 }

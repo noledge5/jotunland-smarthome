@@ -1,0 +1,271 @@
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+
+/* Diagramme zeichnen in echter Pixelbreite: Schrift und Linien bleiben auf jedem Gerät gleich groß. */
+
+export function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    setW(el.clientWidth);
+    const o = new ResizeObserver(() => setW(el.clientWidth));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
+/** Runde Achsenschritte: 1, 2, 2.5, 5 × 10ⁿ */
+export function niceTicks(min: number, max: number, count = 4): number[] {
+  if (!(max > min)) max = min + 1;
+  const raw = (max - min) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw * 0.999)!;
+  const out: number[] = [];
+  for (let v = Math.floor(min / step + 1e-9) * step; v < max + step * 0.999; v += step) out.push(Number(v.toFixed(6)));
+  return out;
+}
+
+export interface Series {
+  key: string;
+  label: string;
+  /** CSS-Farbvariable, z. B. var(--sun) */
+  color: string;
+  area?: boolean;
+  /** Stufen statt schräger Linien (Sollwerte, seltene Meldungen) */
+  step?: boolean;
+  points: { t: number; v: number | undefined }[];
+}
+
+const PAD = { l: 34, r: 10, t: 22, b: 22 };
+
+/** Zeitverlauf mit Fadenkreuz. Eine gemeinsame Achse für alle Reihen. */
+export function TimeChart({ series, from, to, height = 200, format, tick, xTicks, label, zero, max: fixedMax, ticks: tickCount = 4, unit }: {
+  series: Series[];
+  from: number;
+  to: number;
+  height?: number;
+  format: (v: number) => string;
+  /** Achsenbeschriftung (kürzer als format) */
+  tick: (v: number) => string;
+  xTicks: { t: number; label: string }[];
+  label: string;
+  zero?: boolean;
+  max?: number;
+  /** ungefähre Zahl der Gitterlinien */
+  ticks?: number;
+  /** Einheit der Achse, steht einmal oben links */
+  unit?: string;
+}) {
+  const [ref, w] = useWidth<HTMLDivElement>();
+  const [at, setAt] = useState<number>();
+  const box = useMemo(() => {
+    let lo = Infinity, hi = -Infinity;
+    for (const s of series) for (const p of s.points) if (p.v !== undefined) (lo = Math.min(lo, p.v)), (hi = Math.max(hi, p.v));
+    if (!isFinite(lo)) return null;
+    if (zero) lo = Math.min(0, lo);
+    // fast konstante Werte nicht zu einem Zickzack aufblasen
+    if (!zero && hi - lo < 1) (lo -= 0.5), (hi += 0.5);
+    const ticks = niceTicks(lo, fixedMax ?? hi, tickCount);
+    return { ticks, lo: ticks[0], hi: ticks[ticks.length - 1] };
+  }, [series, zero, fixedMax, tickCount]);
+  const iw = Math.max(1, w - PAD.l - PAD.r), ih = height - PAD.t - PAD.b;
+  const x = (t: number) => PAD.l + ((t - from) / (to - from)) * iw;
+  const y = (v: number) => PAD.t + (1 - (v - box!.lo) / (box!.hi - box!.lo)) * ih;
+
+  const paths = useMemo(() => {
+    if (!box || !w) return [];
+    return series.map((s) => {
+      const parts: string[] = [];
+      const areas: string[] = [];
+      let seg: [number, number][] = [];
+      const close = () => {
+        if (seg.length) {
+          const d = seg.map(([a, b], i) => (i === 0 ? `M${a.toFixed(1)},${b.toFixed(1)}` : s.step ? `H${a.toFixed(1)}V${b.toFixed(1)}` : `L${a.toFixed(1)},${b.toFixed(1)}`)).join("");
+          parts.push(seg.length === 1 ? `${d}h0.01` : d);
+          const base = y(Math.max(0, box.lo)).toFixed(1);
+          areas.push(`${d}V${base}H${seg[0][0].toFixed(1)}Z`);
+        }
+        seg = [];
+      };
+      for (const p of s.points) {
+        if (p.v === undefined) close(); // Lücke bleibt Lücke
+        else seg.push([x(p.t), y(p.v)]);
+      }
+      close();
+      return { line: parts.join(""), area: s.area ? areas.join("") : "" };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [series, box, w, height, from, to]);
+
+  // Fadenkreuz rastet auf dem nächsten Messpunkt ein
+  const times = useMemo(() => [...new Set(series.flatMap((s) => s.points.filter((p) => p.v !== undefined).map((p) => p.t)))].sort((a, b) => a - b), [series]);
+  const snap = (t: number) => times.reduce((best, c) => (Math.abs(c - t) < Math.abs(best - t) ? c : best), times[0]);
+  const move = (e: PointerEvent) => {
+    if (!times.length) return;
+    const r = ref.current!.getBoundingClientRect();
+    setAt(snap(from + ((e.clientX - r.left - PAD.l) / iw) * (to - from)));
+  };
+  const key = (e: KeyboardEvent) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d || !times.length) return;
+    e.preventDefault();
+    const i = at === undefined ? times.length - 1 : times.indexOf(at);
+    setAt(times[Math.max(0, Math.min(times.length - 1, i + d * Math.max(1, Math.round(times.length / 48))))]);
+  };
+  // Beim Neuladen verschwundene Zeitpunkte nicht weiter anzeigen
+  const cursor = at !== undefined && times.includes(at) ? at : undefined;
+  const valueAt = (s: Series, t: number) => {
+    let v: number | undefined;
+    for (const p of s.points) {
+      if (p.t > t) break;
+      v = p.v;
+    }
+    return v;
+  };
+
+  return (
+    <div ref={ref} className="chart" style={{ height }} role="img" aria-label={label} tabIndex={0} onKeyDown={key} onBlur={() => setAt(undefined)} onPointerDown={move} onPointerMove={move} onPointerLeave={() => setAt(undefined)} onPointerCancel={() => setAt(undefined)}>
+      {w > 0 && !box && <p className="chart-empty">Für diesen Zeitraum gibt es keine Messwerte.</p>}
+      {w > 0 && box && (
+        <svg width={w} height={height} aria-hidden="true">
+          {box.ticks.map((v) => (
+            <g key={v}>
+              <line className="grid-line" x1={PAD.l} x2={w - PAD.r} y1={y(v)} y2={y(v)} />
+              <text className="axis" x={PAD.l - 6} y={y(v) + 4} textAnchor="end">{tick(v)}</text>
+            </g>
+          ))}
+          {unit && <text className="axis" x={0} y={9}>{unit}</text>}
+          {xTicks.map((k, i) => (
+            <text key={k.t} className="axis" x={x(k.t)} y={height - 5} textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}>{k.label}</text>
+          ))}
+          {paths.map((p, i) => p.area && <path key={`a${series[i].key}`} d={p.area} fill={series[i].color} opacity={0.14} />)}
+          {paths.map((p, i) => <path key={series[i].key} d={p.line} fill="none" stroke={series[i].color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
+          {cursor !== undefined && (
+            <>
+              <line className="cursor" x1={x(cursor)} x2={x(cursor)} y1={PAD.t} y2={PAD.t + ih} />
+              {series.map((s) => {
+                const v = valueAt(s, cursor);
+                return v === undefined ? null : <circle key={s.key} cx={x(cursor)} cy={y(v)} r={4.5} fill={s.color} className="cursor-dot" />;
+              })}
+            </>
+          )}
+        </svg>
+      )}
+      {cursor !== undefined && (
+        <Tip x={x(cursor)} w={w}>
+          <time>{new Date(cursor).toLocaleString("de-DE", to - from > 90_000_000 ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" })}</time>
+          {series.map((s) => {
+            const v = valueAt(s, cursor);
+            return <TipRow key={s.key} color={s.color} value={v === undefined ? "–" : format(v)} label={s.label} />;
+          })}
+        </Tip>
+      )}
+    </div>
+  );
+}
+
+function Tip({ x, w, children }: { x: number; w: number; children: ReactNode }) {
+  const right = x < w / 2;
+  return <div className="tip" style={right ? { left: x + 10 } : { right: w - x + 10 }}>{children}</div>;
+}
+const TipRow = ({ color, value, label }: { color: string; value: string; label: string }) => (
+  <span className="tip-row"><i style={{ background: color }} /><b>{value}</b><small>{label}</small></span>
+);
+
+/** Gruppierte Säulen je Tag */
+export function BarChart({ groups, series, height = 200, format, tick, label, unit }: {
+  groups: { key: number; label: string; title: string; values: (number | undefined)[] }[];
+  series: { key: string; label: string; color: string }[];
+  height?: number;
+  format: (v: number) => string;
+  tick: (v: number) => string;
+  label: string;
+  unit?: string;
+}) {
+  const [ref, w] = useWidth<HTMLDivElement>();
+  const [at, setAt] = useState<number>();
+  const hi = Math.max(0, ...groups.flatMap((g) => g.values.map((v) => v ?? 0)));
+  const ticks = niceTicks(0, hi || 1);
+  const top = ticks[ticks.length - 1];
+  const iw = Math.max(1, w - PAD.l - PAD.r), ih = height - PAD.t - PAD.b;
+  const band = iw / Math.max(1, groups.length);
+  const bw = Math.max(2, Math.min(18, (band * 0.72 - 2 * (series.length - 1)) / series.length));
+  const every = Math.ceil(groups.length / Math.max(1, Math.floor(iw / 34)));
+  const y = (v: number) => PAD.t + (1 - v / top) * ih;
+  const cx = (i: number) => PAD.l + band * (i + 0.5);
+  const move = (e: PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    const i = Math.floor((e.clientX - r.left - PAD.l) / band);
+    setAt(i >= 0 && i < groups.length ? i : undefined);
+  };
+  const key = (e: KeyboardEvent) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    setAt(Math.max(0, Math.min(groups.length - 1, (at ?? (d > 0 ? -1 : groups.length)) + d)));
+  };
+  const g = at === undefined ? undefined : groups[at];
+  return (
+    <div ref={ref} className="chart" style={{ height }} role="img" aria-label={label} tabIndex={0} onKeyDown={key} onBlur={() => setAt(undefined)} onPointerDown={move} onPointerMove={move} onPointerLeave={() => setAt(undefined)} onPointerCancel={() => setAt(undefined)}>
+      {w > 0 && (
+        <svg width={w} height={height} aria-hidden="true">
+          {ticks.map((v) => (
+            <g key={v}>
+              <line className="grid-line" x1={PAD.l} x2={w - PAD.r} y1={y(v)} y2={y(v)} />
+              <text className="axis" x={PAD.l - 6} y={y(v) + 4} textAnchor="end">{tick(v)}</text>
+            </g>
+          ))}
+          {unit && <text className="axis" x={0} y={9}>{unit}</text>}
+          {g && <rect className="band" x={PAD.l + band * at!} y={PAD.t} width={band} height={ih} rx={6} />}
+          {groups.map((x, i) => (
+            <g key={x.key}>
+              {x.values.map((v, k) => {
+                if (!v) return null;
+                const h = Math.max(1, (v / top) * ih);
+                const left = cx(i) - (series.length * bw + (series.length - 1) * 2) / 2 + k * (bw + 2);
+                const r = Math.min(4, bw / 2, h);
+                return <path key={series[k].key} fill={series[k].color} d={`M${left},${PAD.t + ih}v${-(h - r)}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}v${h - r}z`} />;
+              })}
+              {i % every === 0 && <text className="axis" x={cx(i)} y={height - 5} textAnchor="middle">{x.label}</text>}
+            </g>
+          ))}
+        </svg>
+      )}
+      {g && (
+        <Tip x={cx(at!)} w={w}>
+          <time>{g.title}</time>
+          {series.map((s, k) => <TipRow key={s.key} color={s.color} value={g.values[k] === undefined ? "–" : format(g.values[k]!)} label={s.label} />)}
+        </Tip>
+      )}
+    </div>
+  );
+}
+
+export function Legend({ items, line }: { items: { label: string; color: string }[]; line?: boolean }) {
+  return (
+    <ul className={`legend ${line ? "line" : ""}`}>
+      {items.map((i) => <li key={i.label}><i style={{ background: i.color }} />{i.label}</li>)}
+    </ul>
+  );
+}
+
+/** Zustand über die Zeit (an/aus, offen/zu) als farbiges Band */
+export function StateStrip({ samples, from, to, active }: { samples: { t: number; s: string }[]; from: number; to: number; active: (s: string) => boolean }) {
+  const now = Math.min(to, Date.now());
+  const parts = samples.map((p, i) => ({ a: Math.max(from, p.t), b: Math.min(now, samples[i + 1]?.t ?? now), s: p.s })).filter((p) => p.b > p.a && active(p.s));
+  return (
+    <div className="strip">
+      {parts.map((p) => <span key={p.a} className="strip-run" style={{ left: `${((p.a - from) / (to - from)) * 100}%`, width: `max(2px, ${((p.b - p.a) / (to - from)) * 100}%)` }} />)}
+    </div>
+  );
+}
+
+/** Uhrzeit-Marken für einen Tag bzw. ein gleitendes Fenster */
+export function clockTicks(from: number, to: number, n = 4): { t: number; label: string }[] {
+  const wide = to - from > 90_000_000;
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = from + ((to - from) * i) / n;
+    return { t, label: new Date(t).toLocaleString("de-DE", wide ? { weekday: "short", day: "numeric" } : { hour: "2-digit", minute: "2-digit" }) };
+  });
+}

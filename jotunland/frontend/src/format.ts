@@ -1,6 +1,16 @@
 import type { HassEntity } from "home-assistant-js-websocket";
 
-const nf = (digits: number) => new Intl.NumberFormat("de-DE", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+// Intl.NumberFormat ist teuer anzulegen – je Nachkommastellen genau einmal
+const formats = new Map<number, { format: (v: number) => string }>();
+const nf = (digits: number) => {
+  let f = formats.get(digits);
+  if (!f) {
+    const intl = new Intl.NumberFormat("de-DE", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+    // −0,04 gerundet ist 0,0 und nicht „-0,0“ (signDisplay "negative" kennen ältere iPhones nicht)
+    formats.set(digits, (f = { format: (v) => intl.format(v).replace(/^-(0(,0+)?)$/, "$1") }));
+  }
+  return f;
+};
 
 export const isNumeric = (e?: HassEntity) => !!e && e.state !== "" && !isNaN(Number(e.state));
 export const unavailable = (e?: HassEntity) => !e || e.state === "unavailable" || e.state === "unknown";
@@ -19,13 +29,15 @@ export function watts(e?: HassEntity): number | undefined {
 
 export function fmtPower(w?: number): string {
   if (w === undefined) return "–";
-  const a = Math.abs(w);
-  return a >= 1000 ? `${nf(1).format(w / 1000)} kW` : `${nf(0).format(w)} W`;
+  // ab 999,5 W würde sonst "1.000 W" neben "1,0 kW" stehen
+  return Math.abs(w) >= 999.5 ? `${nf(1).format(w / 1000)} kW` : `${nf(0).format(w)} W`;
 }
 
 export function fmtNum(v: number | undefined, digits = 1): string {
   return v === undefined ? "–" : nf(digits).format(v);
 }
+
+export const fmtKwh = (v: number | undefined): string => (v === undefined ? "–" : `${nf(Math.abs(v) >= 100 ? 0 : 1).format(v)} kWh`);
 
 export function fmtTemp(v: number | undefined): string {
   return v === undefined ? "–" : `${nf(1).format(v)} °C`;
@@ -38,7 +50,7 @@ export function name(e?: HassEntity, fallback = ""): string {
 const STATE_DE: Record<string, string> = {
   on: "An", off: "Aus", open: "Offen", closed: "Geschlossen", opening: "Öffnet", closing: "Schließt",
   unavailable: "Nicht erreichbar", unknown: "Unbekannt", heat: "Heizen", auto: "Automatik", cool: "Kühlen",
-  heating: "heizt", idle: "hält", home: "Zuhause", not_home: "Abwesend",
+  heating: "heizt", idle: "hält", locked: "Verriegelt", unlocked: "Offen", playing: "Spielt", paused: "Pausiert", home: "Zuhause", not_home: "Abwesend",
   // Wetter (weather.*)
   fog: "Nebel", sunny: "Sonnig", "clear-night": "Klar", cloudy: "Bewölkt", partlycloudy: "Teils bewölkt", rainy: "Regen",
   pouring: "Starkregen", snowy: "Schnee", "snowy-rainy": "Schneeregen", windy: "Windig", "windy-variant": "Windig",
@@ -52,10 +64,13 @@ export function fmtState(e?: HassEntity): string {
     const unit = e.attributes.unit_of_measurement ? ` ${e.attributes.unit_of_measurement}` : "";
     return `${nf(Number.isInteger(v) ? 0 : 1).format(v)}${unit}`;
   }
-  if (e.entity_id.startsWith("binary_sensor.")) {
+  if (e.entity_id.startsWith("binary_sensor.") && !unavailable(e)) {
     const dc = e.attributes.device_class;
     if (dc === "window" || dc === "door" || dc === "opening") return e.state === "on" ? "Offen" : "Geschlossen";
     if (dc === "problem") return e.state === "on" ? "Störung" : "OK";
+    if (dc === "moisture") return e.state === "on" ? "Wasser!" : "Trocken";
+    if (dc === "smoke") return e.state === "on" ? "Rauch!" : "OK";
+    if (dc === "connectivity") return e.state === "on" ? "Verbunden" : "Getrennt";
     if (dc === "motion" || dc === "occupancy") return e.state === "on" ? "Erkannt" : "Frei";
   }
   return STATE_DE[e.state] ?? e.state;
@@ -71,6 +86,12 @@ export function relTime(iso?: string | null): string {
 }
 
 export { norm } from "./discovery";
+
+/** Kurz für Kacheln: „21,5°“, „23°“ */
+export function fmtTargetShort(a: Record<string, unknown>): string {
+  const v = Number(a.temperature);
+  return a.temperature == null || !isFinite(v) ? fmtTarget(a).replace(" °C", "°") : `${fmtNum(v, Number.isInteger(v) ? 0 : 1)}°`;
+}
 
 /** Solltemperatur eines Thermostats: Einzelwert oder Bereich (Heizen/Kühlen) */
 export function fmtTarget(a: Record<string, unknown>): string {

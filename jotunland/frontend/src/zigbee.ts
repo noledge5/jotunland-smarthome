@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useHass } from "./ha/HassContext";
+import { store } from "./ha/store";
 import type { DeviceInfo, RegEntity } from "./ha/types";
+import { planIdsOf } from "./roomPlan";
 
 /* ------------------------------------------------------------------------- *
  * Anlernen über Zigbee2MQTT. Gesprochen wird über die MQTT-Integration von
@@ -239,6 +241,8 @@ export function useAdopt(zigbee?: Zigbee) {
     const mine = all.filter((e) => e.device_id === device.id).map((e) => e.entity_id);
     const known = new Set(all.map((e) => e.entity_id));
     const plan = planIds(mine, oldNames, name, (id) => known.has(id));
+    // Der eigene Heizplan hängt am Namen der climate-Entität
+    const planned = Object.keys(plan).some((id) => id.startsWith("climate.") && store.states[planIdsOf(id).modus]);
     const used = await Promise.all(
       Object.keys(plan).map((id) =>
         ws<Record<string, string[]>>({ type: "search/related", item_type: "entity", item_id: id }).then(
@@ -247,7 +251,8 @@ export function useAdopt(zigbee?: Zigbee) {
         ),
       ),
     );
-    if (used.some(Boolean)) notes.push("Die IDs bleiben unverändert, weil sie schon in einer Automation, einem Skript oder einer Szene stehen.");
+    if (planned) notes.push("Die IDs bleiben unverändert, weil das Thermostat schon einen eigenen Heizplan hat.");
+    else if (used.some(Boolean)) notes.push("Die IDs bleiben unverändert, weil sie schon in einer Automation, einem Skript oder einer Szene stehen.");
     else for (const [id, to] of Object.entries(plan)) await ws({ type: "config/entity_registry/update", entity_id: id, new_entity_id: to });
 
     if (contact) {

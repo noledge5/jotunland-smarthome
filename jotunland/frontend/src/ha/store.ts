@@ -140,3 +140,19 @@ export function useStates<T>(select: (s: HassEntities) => T, equal: (a: T, b: T)
 
 /** Ändert sich nur, wenn Entitäten dazukommen/verschwinden oder ihre Art wechseln */
 export const useShape = () => useSyncExternalStore(store.subscribeShape, () => store.shape);
+
+/** Wartet, bis ein Zustand eintritt. false = nach `ms` immer noch nicht. */
+export const until = (check: (s: HassEntities) => boolean, ms: number) =>
+  new Promise<boolean>((resolve) => {
+    if (check(store.states)) return resolve(true);
+    const done = (ok: boolean) => (off(), window.clearTimeout(t), resolve(ok));
+    const off = store.subscribe(() => check(store.states) && done(true));
+    const t = window.setTimeout(() => done(false), ms);
+  });
+
+/** Automation zur ID aus automations.yaml – die entity_id vergibt Home Assistant nach dem Namen */
+export const automationById = (s: HassEntities, id: string): HassEntity | undefined =>
+  Object.values(s).find((e) => e.attributes.id === id && e.entity_id.startsWith("automation."));
+
+/** Hat Home Assistant die gespeicherte Automation auch geladen? */
+export const automationAppears = (id: string, ms: number) => until((s) => !!automationById(s, id), ms);

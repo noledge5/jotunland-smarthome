@@ -3,21 +3,22 @@ import { useHass } from "../ha/HassContext";
 import { useStates } from "../ha/store";
 import { Card, Empty, Guard } from "../components/ui";
 import { HelperControl, RoomCard } from "../components/controls";
+import { DayBand } from "../components/DayBand";
 import { AcThorCard, PelletCard } from "../components/systems";
 import { StatusLine } from "../components/feedback";
 import { openRoom } from "../components/sheets";
+import { HOUSE, modeOf, OWN } from "../roomPlan";
 
 const HEATING_HELPERS = [
   "input_number.jotunland_komfort_temperatur",
   "input_number.jotunland_eco_temperatur",
-  "input_datetime.jotunland_heizen_start",
-  "input_datetime.jotunland_heizen_ende",
   "input_number.jotunland_warmwasser_minimum",
 ];
 
 export function Heating() {
   const { rooms } = useHass();
   const helpers = useStates((s) => HEATING_HELPERS.filter((id) => s[id]));
+  const special = useStates((s) => rooms.filter((r) => modeOf(s, r.climate) !== HOUSE).map((r) => `${r.climate}|${modeOf(s, r.climate)}`));
   const summary = useStates((s) => {
     const n = rooms.filter((r) => s[r.climate]?.attributes.hvac_action === "heating" && s[r.climate].state !== "off").length;
     return !rooms.length ? "" : n === 0 ? "Kein Raum heizt gerade" : `${n} von ${rooms.length} Räumen ${n === 1 ? "heizt" : "heizen"} gerade`;
@@ -44,7 +45,18 @@ export function Heating() {
           <Guard name="Heizprogramm">
             <Card title="Heizprogramm" icon={CalendarClock} tone="heat">
               <StatusLine name="Jotunland Heizung" />
-              <div className="helpers">{helpers.map((id) => <HelperControl key={id} id={id} tone="heat" />)}</div>
+              <div className="helpers">{helpers.filter((id) => !/warmwasser/.test(id)).map((id) => <HelperControl key={id} id={id} tone="heat" />)}<DayBand />{helpers.filter((id) => /warmwasser/.test(id)).map((id) => <HelperControl key={id} id={id} tone="heat" />)}</div>
+              {special.length > 0 && (
+                <div className="field">
+                  <span>Mit eigenem Heizplan</span>
+                  <div className="chips">
+                    {special.map((x) => {
+                      const [climate, mode] = x.split("|");
+                      return <button key={climate} type="button" className="chip" onClick={() => openRoom(climate)}>{rooms.find((r) => r.climate === climate)?.name}{mode === OWN ? "" : " (von Hand)"}</button>;
+                    })}
+                  </div>
+                </div>
+              )}
             </Card>
           </Guard>
         )}

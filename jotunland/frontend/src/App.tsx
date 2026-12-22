@@ -73,6 +73,7 @@ function Toasts() {
       {toasts.map((t) => (
         <div key={t.id} className="toast" data-tone={t.tone}>
           <span>{t.text}</span>
+          {t.action && <button type="button" className="toast-action" onClick={() => { dismissToast(t.id); t.action!.run(); }}>{t.action.label}</button>}
           <button type="button" className="icon-btn" aria-label="Meldung schließen" onClick={() => dismissToast(t.id)}><X size={16} /></button>
         </div>
       ))}

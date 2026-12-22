@@ -36,7 +36,7 @@ interface HassCtx {
   rooms: RoomConfig[];
   areaName: (id?: string | null) => string | undefined;
   callService: (domain: string, service: string, data?: Record<string, unknown>) => Promise<void>;
-  notify: (text: string, tone?: Toast["tone"]) => void;
+  notify: (text: string, tone?: Toast["tone"], action?: Toast["action"]) => void;
   ws: <T>(msg: Record<string, unknown>) => Promise<T>;
   /** Laufende Nachrichten (z. B. mqtt/subscribe); überlebt eine Neuverbindung. Liefert das Abmelden. */
   subscribe: <T>(msg: Record<string, unknown>, cb: (ev: T) => void) => Promise<() => void>;
@@ -60,6 +60,8 @@ export interface Toast {
   id: number;
   text: string;
   tone: "ok" | "bad" | "info";
+  /** z. B. „Rückgängig“ */
+  action?: { label: string; run: () => void };
 }
 
 const Ctx = createContext<HassCtx | null>(null);
@@ -380,11 +382,11 @@ export function HassProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(t);
   }, [isAddon, status]);
 
-  const notify = useCallback((text: string, tone: Toast["tone"] = "info") => {
+  const notify = useCallback((text: string, tone: Toast["tone"] = "info", action?: Toast["action"]) => {
     const id = Date.now() + Math.random();
     // dieselbe Meldung nicht stapeln (z. B. Serie von Befehlen ohne Verbindung)
-    toastStore.set((t) => [...t.filter((x) => x.text !== text).slice(-2), { id, text, tone }]);
-    window.setTimeout(() => dismissToast(id), tone === "bad" ? 9000 : 4000);
+    toastStore.set((t) => [...t.filter((x) => x.text !== text).slice(-2), { id, text, tone, action }]);
+    window.setTimeout(() => dismissToast(id), tone === "bad" || action ? 9000 : 4000);
   }, []);
 
   /** Dienstaufruf mit sichtbarer Fehlermeldung – sonst scheitert eine Bedienung stumm */

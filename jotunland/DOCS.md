@@ -31,7 +31,8 @@ Mehr ist nicht zu tun.
 - **Sofort laden:** volle Leistung; nach dem Ladeende Meldung und zurück auf
   PV-Überschuss.
 - **Heizzeiten & Abwesenheit:** Komfort- oder Absenktemperatur für alle
-  Heizkörper, die gerade heizen.
+  Heizkörper, die gerade heizen. Eigene Temperaturen und Zeiten je Heizkörper:
+  Heizung → Raum antippen → Heizplan.
 - **Fenster offen → Heizung aus:** pro Raum mit Fensterkontakt automatisch
   angelegt, danach wird der vorige Zustand wiederhergestellt.
 - **Sommerbetrieb:** Heizkörper aus, Warmwasser macht der AC THOR; im Herbst

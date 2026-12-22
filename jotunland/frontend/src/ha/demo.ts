@@ -1,3 +1,4 @@
+import { HOUSE_IDS, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry } from "../roomPlan";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import type { Area, DeviceInfo, RegEntity } from "./types";
 
@@ -49,7 +50,7 @@ const DEVICES: (DeviceInfo & { platform: string; entities: string[] })[] = [
   { id: "d_goe", name: "go-eCharger 204512", manufacturer: "go-e", model: "Gemini flex 11kW", area_id: null, platform: "goecharger_api2", entities: ["sensor.wallbox_status", "sensor.wallbox_leistung", "sensor.wallbox_geladen_session", "switch.wallbox_laden", "number.wallbox_ladestrom_ampere"] },
   { id: "d_thor", name: "AC THOR 9s", manufacturer: "my-PV", model: "AC•THOR 9s", area_id: "technik", platform: "mypv", entities: ["sensor.ac_thor_leistung", "sensor.ac_thor_temperatur", "input_boolean.ac_thor_manual_override", "input_boolean.ac_thor_surplus_enabled", "input_number.ac_thor_manual_setpoint_w", "input_number.ac_thor_max_temp_messwert", "input_number.ac_thor_battery_min_soc", "binary_sensor.ac_thor_speicher_voll"] },
   { id: "d_froeling", name: "Fröling P4", manufacturer: "Fröling", model: "Lambdatronic P 3200", area_id: "technik", platform: "froeling_connect", entities: ["sensor.froeling_kesselzustand", "sensor.froeling_kesseltemperatur", "sensor.froeling_puffer_oben", "sensor.froeling_puffer_unten", "sensor.aussentemperatur", "sensor.froeling_pelletvorrat", "binary_sensor.froeling_stoerung"] },
-  { id: "d_trv1", name: "0x00158d0004a1b2c3", manufacturer: "_TZE200_ckud7u2l", model: "TS0601", area_id: "wohnzimmer", platform: "zha", entities: ["climate.wohnzimmer"] },
+  { id: "d_trv1", name: "0x00158d0004a1b2c3", manufacturer: "_TZE200_ckud7u2l", model: "TS0601", area_id: "wohnzimmer", platform: "mqtt", entities: ["climate.wohnzimmer", "number.wohnzimmer_external_temperature_input", "select.wohnzimmer_temperature_sensor_select"] },
   { id: "d_trv2", name: "Thermostat Küche", manufacturer: "Bosch", model: "BTH-RA", area_id: "kueche", platform: "zha", entities: ["climate.kueche"] },
   { id: "d_trv3", name: "TS0601_thermostat", manufacturer: "_TZE200_hue3yfsn", model: "TS0601", area_id: null, platform: "zha", entities: ["climate.schlafzimmer"] },
   { id: "d_trv4", name: "Thermostat Bad", manufacturer: "Danfoss", model: "eTRV0100", area_id: "bad", platform: "zha", entities: ["climate.bad"] },
@@ -74,7 +75,7 @@ export interface DemoRegistry {
 function initialRegistry(): DemoRegistry {
   return {
     devices: DEVICES.map(({ platform: _p, entities: _e, ...d }) => ({ ...d })),
-    entities: DEVICES.flatMap((d) => d.entities.map((entity_id) => ({ entity_id, device_id: d.id, platform: d.platform, area_id: null }))),
+    entities: DEVICES.flatMap((d) => d.entities.map((entity_id) => ({ entity_id, device_id: d.id, platform: d.platform, area_id: null, ...(/external_temp|sensor_select/.test(entity_id) ? { entity_category: "config" } : {}) }))),
   };
 }
 
@@ -113,6 +114,8 @@ function initialStates(): HassEntities {
     e("binary_sensor.froeling_stoerung", "off", { friendly_name: "Kessel Störung", device_class: "problem" }),
 
     thermostat("wohnzimmer", "Wohnzimmer", 21.2, 21.5),
+    e("number.wohnzimmer_external_temperature_input", 0, { friendly_name: "Externe Temperatur", min: 0, max: 99.9, step: 0.1, unit_of_measurement: "°C" }),
+    e("select.wohnzimmer_temperature_sensor_select", "local_temperature", { friendly_name: "Temperaturfühler", options: ["local_temperature", "remote_temperature", "remote_source_offline"] }),
     thermostat("kueche", "Küche", 20.1, 20),
     thermostat("schlafzimmer", "Schlafzimmer", 18.4, 18),
     thermostat("bad", "Bad", 21.8, 23),
@@ -131,6 +134,7 @@ function initialStates(): HassEntities {
     e("sensor.wohnzimmer_temperatur", 21.2, { friendly_name: "Temperatur Wohnzimmer", unit_of_measurement: "°C", device_class: "temperature" }),
     e("sensor.keller_sensor_temperature", 14.6, { friendly_name: "Keller Sensor Temperatur", unit_of_measurement: "°C", device_class: "temperature" }),
     e("sensor.keller_sensor_humidity", 58, { friendly_name: "Keller Sensor Luftfeuchtigkeit", unit_of_measurement: "%", device_class: "humidity" }),
+    e("sensor.jotunland_heizplan", "aktiv", { friendly_name: "Jotunland Heizplan", plan: {} }),
     e("sensor.jotunland_pv_ueberschuss", 0, { friendly_name: "Jotunland PV Ueberschuss", unit_of_measurement: "W", device_class: "power" }),
     e("binary_sensor.flur_bewegung", "off", { friendly_name: "Bewegung Flur", device_class: "motion" }),
     e("sun.sun", "above_horizon", { friendly_name: "Sonne" }),
@@ -184,7 +188,11 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
   const states = initialStates();
   const reg = initialRegistry();
   const userData: Record<string, unknown> = {};
-  const push = () => onChange({ ...states });
+  const push = () => {
+    if (heatPlan) heatPlan();
+    onChange({ ...states });
+  };
+  let heatPlan: (() => void) | undefined;
 
   const set = (id: string, state?: string | number, attrs?: Record<string, unknown>) => {
     const old = states[id];
@@ -200,6 +208,25 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
   };
 
   const num = (id: string) => Number(states[id]?.state ?? 0);
+
+  /** Rechnet wie sensor.jotunland_heizplan im Paket und stellt, wo sich etwas ändert */
+  heatPlan = () => {
+    const time = new Date().toTimeString().slice(0, 8);
+    const old = states["sensor.jotunland_heizplan"].attributes.plan as Record<string, PlanEntry>;
+    const plan: Record<string, PlanEntry> = {};
+    for (const c of Object.keys(states).filter((k) => k.startsWith("climate."))) {
+      const mode = modeOf(states, c);
+      if (mode === MANUAL) continue;
+      const own = mode === OWN, ids = own ? planIdsOf(c) : HOUSE_IDS;
+      const v = states[ids.start]?.state ?? "06:00:00", b = states[ids.ende]?.state ?? "22:00:00";
+      const inside = v < b ? v <= time && time < b : time >= v || time < b;
+      const komfort = inside && states["input_boolean.jotunland_abwesend"].state === "off";
+      const warm = num(ids.komfort), soll = komfort ? warm : num(ids.absenkung);
+      plan[c] = { soll, komfort, eigen: own, zeit: `${v.slice(0, 5)}–${b.slice(0, 5)}`, warm, seit: old[c]?.soll === soll ? old[c].seit : Date.now() / 1000 };
+      if (old[c] && old[c].soll !== soll && states[c].state !== "off") set(c, undefined, { temperature: soll });
+    }
+    if (JSON.stringify(plan) !== JSON.stringify(old)) set("sensor.jotunland_heizplan", undefined, { plan });
+  };
 
   // Physik light: Sonne folgt der Uhr, Wallbox und Warmwasser dem Überschuss, Netz ergibt sich daraus.
   set("sensor.envoy_122301_battery", Math.round(simAt(Date.now()).soc));
@@ -335,6 +362,16 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
         }
         case "config_entries/flow/progress":
           return [{ flow_id: "demo", handler: "kiwigrid", context: { source: "zeroconf", title_placeholders: { name: "gridBox" } } }] as T;
+        case "input_number/create":
+        case "input_select/create":
+        case "input_datetime/create": {
+          const domain = type.split("/")[0], { id: _id, name: object, ...attrs } = rest;
+          const id = `${domain}.${String(object)}`;
+          states[id] = e(id, domain === "input_number" ? Number(rest.min) : domain === "input_select" ? (rest.options as string[])[0] : "00:00:00", { ...attrs, friendly_name: object });
+          reg.entities.push({ entity_id: id, device_id: null, platform: domain, area_id: null });
+          window.setTimeout(push, 60);
+          return { id: object } as T;
+        }
         case "search/related":
           return {} as T;
         case "config/device_registry/list":
@@ -400,7 +437,15 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
           });
         }
         else if (service === "turn_off") set(id, "off");
-        else if (service === "trigger") set(id, undefined, { last_triggered: now() });
+        else if (service === "trigger") {
+          set(id, undefined, { last_triggered: now() });
+          // Raumfühler: die echte Automation überträgt den Wert und stellt das Thermostat um
+          if (String(cur.attributes.id).startsWith("jotunland_raumfuehler_")) window.setTimeout(() => {
+            set("number.wohnzimmer_external_temperature_input", states["sensor.wohnzimmer_temperatur"].state);
+            set("select.wohnzimmer_temperature_sensor_select", "remote_temperature");
+            push();
+          }, 1500);
+        }
         else if (service === "set_temperature" || service === "set_hvac_mode") {
           // Zigbee-Thermostate melden sich erst nach ein paar Sekunden zurück
           window.setTimeout(() => {

@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 22.12.2026 · Add-on 1.1.0 · Paket-Version 9
+Stand: 22.12.2026 · Add-on 1.3.0 · Paket-Version 10
 
 ## Stand heute
 
@@ -48,9 +48,25 @@ Entscheidungen dazu:
 
 1. **Mit echter Hardware prüfen:** getestet mit Home Assistant 2026.2 und einem nachgebauten Zigbee2MQTT.
    Erster echter Fall ist die Repeater-Steckdose.
-2. **Externer Raumfühler für TRVZB** (`external_temperature_input`, `temperature_sensor_select: external`) –
-   braucht eine laufende Übertragung mit Rückfall auf den eingebauten Fühler, wenn der externe ausfällt.
-3. **Taster und Fernbedienungen als Auslöser.**
+2. **Taster und Fernbedienungen als Auslöser.**
+
+## Erledigt mit 1.2.0: Raumfühler für TRVZB
+
+- Raumblatt → „Nach Raumfühler heizen“, je Raum von Hand einzuschalten. Braucht Thermostat **und** Thermometer im
+  selben Raum – heute hat das noch keiner: Thermostate in Schlafzimmer und Kinderzimmer W, Thermometer in Büro und
+  Wohnzimmer.
+- Zwei Rückfälle: Jotunland stellt nach 3 h ohne Lebenszeichen (oder 10 min „nicht erreichbar“) auf den eingebauten
+  Fühler zurück. Fällt Home Assistant selbst aus, soll das TRVZB das laut Berichten anderer Nutzer nach etwa 2 h von
+  allein tun.
+- Am echten Gerät prüfen: Schaltet es um (evtl. erst mit neuer Firmware)? Ist die Temperaturkorrektur
+  (`local_temperature_calibration`) auf 0?
+
+## Erledigt mit 1.3.0: Heizplan je Heizkörper, neue Bedienung
+
+- Die Helfer je Heizkörper legt die Oberfläche an, das Paket liest sie über den Namen der climate-Entität.
+  Deshalb ändert „Neues Gerät“ die ID eines Thermostats mit eigenem Heizplan nicht. Wird sie in Home Assistant
+  von Hand geändert, gilt wieder der Plan fürs Haus.
+- Geplant wird mit einem Zeitfenster pro Tag, gleich für alle Wochentage. Offen: Wochenende getrennt.
 
 ## Merkzettel
 

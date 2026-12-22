@@ -1,4 +1,4 @@
-# jotunland-package-version: 9
+# jotunland-package-version: 10
 # =============================================================================
 #  Jotunland – Home-Assistant-Paket
 #  Helfer, Automationen und Skripte für PV-Überschussladen, Heizzeiten,
@@ -164,12 +164,58 @@ template:
           {% set maximal = states('input_number.jotunland_wallbox_max_ampere') | float(16) %}
           {{ [ (ueberschuss / (230 * phasen)) | round(0, 'floor'), maximal ] | min | int }}
 
+      # Was für welches Thermostat gerade gilt: {climate.…: {soll, komfort, eigen, zeit, warm, seit}}.
+      # „seit“: wann der Sollwert zuletzt gewechselt hat (nach „Fenster zu“ entscheidet das)
+      # Eigene Werte je Heizkörper legt die Oberfläche bei Bedarf als Helfer an:
+      #   input_select.jotunland_raum_heizplan_<thermostat>   Wie das Haus / Eigene Werte / Nur von Hand
+      #   input_number.jotunland_raum_komfort_<…>, …_absenkung_<…>, input_datetime.jotunland_raum_heizen_start_<…>, …_ende_<…>
+      # Fehlt einer davon, gilt der Wert fürs ganze Haus. „Nur von Hand“ kommt hier nicht vor.
+      # Wegen now() rechnet HA zu jeder vollen Minute neu.
+      - name: Jotunland Heizplan
+        unique_id: jotunland_heizplan
+        icon: mdi:calendar-clock
+        state: "{{ 'abwesend' if is_state('input_boolean.jotunland_abwesend', 'on') else 'aktiv' }}"
+        attributes:
+          plan: >
+            {%- set ns = namespace(p={}) -%}
+            {%- set alt = this.attributes.get('plan') if this is defined and this.attributes is defined else none -%}
+            {%- set alt = alt if alt is mapping else {} -%}
+            {%- set jetzt = now().strftime('%H:%M:%S') -%}
+            {%- set weg = is_state('input_boolean.jotunland_abwesend', 'on') -%}
+            {%- set k0 = states('input_number.jotunland_komfort_temperatur') | float(21) -%}
+            {%- set a0 = states('input_number.jotunland_eco_temperatur') | float(18) -%}
+            {%- set v0 = states('input_datetime.jotunland_heizen_start') -%}
+            {%- set b0 = states('input_datetime.jotunland_heizen_ende') -%}
+            {%- for c in states.climate -%}
+              {%- set o = c.object_id -%}
+              {%- set art = states('input_select.jotunland_raum_heizplan_' ~ o) -%}
+              {%- if art != 'Nur von Hand' -%}
+                {%- set eigen = art == 'Eigene Werte' -%}
+                {%- set k = states('input_number.jotunland_raum_komfort_' ~ o) | float(k0) if eigen else k0 -%}
+                {%- set a = states('input_number.jotunland_raum_absenkung_' ~ o) | float(a0) if eigen else a0 -%}
+                {%- set v = states('input_datetime.jotunland_raum_heizen_start_' ~ o) if eigen else v0 -%}
+                {%- set v = v if ':' in v else v0 -%}
+                {%- set b = states('input_datetime.jotunland_raum_heizen_ende_' ~ o) if eigen else b0 -%}
+                {%- set b = b if ':' in b else b0 -%}
+                {#- Ende vor Beginn heißt: über Mitternacht. Beides gleich: den ganzen Tag -#}
+                {%- set warm = (v <= jetzt and jetzt < b) if v < b else (jetzt >= v or jetzt < b) -%}
+                {%- set komfort = warm and not weg -%}
+                {%- set soll = k if komfort else a -%}
+                {%- set vorher = alt.get(c.entity_id, {}) -%}
+                {%- set seit = vorher.seit if vorher.soll is defined and vorher.soll == soll and vorher.seit is defined else now().timestamp() | int -%}
+                {%- set ns.p = dict(ns.p, **{c.entity_id: {'soll': soll, 'komfort': komfort, 'eigen': eigen, 'zeit': v[:5] ~ '–' ~ b[:5], 'warm': k, 'seit': seit}}) -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ ns.p }}
+
   - binary_sensor:
       - name: Jotunland Heizzeit
         unique_id: jotunland_heizzeit
         state: >
-          {{ today_at(states('input_datetime.jotunland_heizen_start')) <= now()
-             < today_at(states('input_datetime.jotunland_heizen_ende')) }}
+          {% set v = states('input_datetime.jotunland_heizen_start') %}
+          {% set b = states('input_datetime.jotunland_heizen_ende') %}
+          {% set jetzt = now().strftime('%H:%M:%S') %}
+          {{ (v <= jetzt and jetzt < b) if v < b else (jetzt >= v or jetzt < b) }}
 
 # ------------------------------------------------------ Adapter-Skripte ----
 # Die einzigen Stellen, die Geräte direkt ansprechen. Hat deine Wallbox eine
@@ -275,17 +321,27 @@ script:
     mode: queued
     fields:
       temperatur:
-        description: Solltemperatur in °C
+        description: Eine Solltemperatur in °C für alle Thermostate
         example: 21
+      soll:
+        description: "Statt dessen je Thermostat eine Solltemperatur, z. B. {climate.bad: 23}"
     sequence:
       # Nur Thermostate im Heiz-/Automatikbetrieb – ausgeschaltete (Fenster offen,
       # Sommer) und Klimageräte im Kühlbetrieb bleiben unberührt. Einzeln und
       # fehlertolerant: ein Gerät, das den Befehl ablehnt, hält die anderen nicht auf.
       - variables:
-          soll: "{{ temperatur | float }}"
-          thermostate: >
-            {{ states.climate | selectattr('state', 'in', ['heat', 'auto'])
-               | map(attribute='entity_id') | list }}
+          ziel: >
+            {%- set ns = namespace(z={}) -%}
+            {%- for c in states.climate | selectattr('state', 'in', ['heat', 'auto']) -%}
+              {%- set w = soll.get(c.entity_id) if soll is defined and soll is mapping else temperatur -%}
+              {%- if w is not none -%}
+                {#- auf das begrenzen, was das Thermostat kann, sonst lehnt es den Befehl ab -#}
+                {%- set w = [[w | float, c.attributes.get('min_temp', 5) | float] | max, c.attributes.get('max_temp', 30) | float] | min -%}
+                {%- set ns.z = dict(ns.z, **{c.entity_id: w}) -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ ns.z }}
+          thermostate: "{{ ziel.keys() | list }}"
       - repeat:
           for_each: "{{ thermostate }}"
           sequence:
@@ -294,7 +350,7 @@ script:
               target:
                 entity_id: "{{ repeat.item }}"
               data:
-                temperature: "{{ soll }}"
+                temperature: "{{ ziel[repeat.item] }}"
       # Der Dienst gilt schon als erledigt, wenn der Befehl verschickt ist (Zigbee2MQTT: MQTT).
       # Ob das Thermostat ihn übernommen hat, zeigt erst sein gemeldeter Sollwert – einmal für
       # alle bis zu 60 s warten. Inzwischen ausgeschaltete (Fenster offen) zählen nicht.
@@ -303,7 +359,7 @@ script:
           - wait_template: >
               {%- set ns = namespace(ok=true) -%}
               {%- for t in thermostate if not is_state(t, 'off') -%}
-                {%- if (state_attr(t, 'temperature') | float(-99) - soll) | abs >= 0.25 -%}{%- set ns.ok = false -%}{%- endif -%}
+                {%- if (state_attr(t, 'temperature') | float(-99) - ziel[t]) | abs >= 0.25 -%}{%- set ns.ok = false -%}{%- endif -%}
               {%- endfor -%}
               {{ ns.ok }}
             timeout: "00:01:00"
@@ -313,10 +369,10 @@ script:
                 {%- set ns = namespace(l=[]) -%}
                 {%- for t in thermostate if not is_state(t, 'off') -%}
                   {%- set ist = state_attr(t, 'temperature') -%}
-                  {%- if is_state(t, 'unavailable') or (ist | float(-99) - soll) | abs >= 0.25 -%}
+                  {%- if is_state(t, 'unavailable') or (ist | float(-99) - ziel[t]) | abs >= 0.25 -%}
                     {%- set grund = 'offline' if is_state(t, 'unavailable') or ist is none
                          else 'Ist-Soll ' ~ (ist | float | round(1) | string).replace('.0', '').replace('.', ',') ~ ' °C statt '
-                              ~ (soll | round(1) | string).replace('.0', '').replace('.', ',') ~ ' °C' -%}
+                              ~ (ziel[t] | round(1) | string).replace('.0', '').replace('.', ',') ~ ' °C' -%}
                     {%- set ns.l = ns.l + [(state_attr(t, 'friendly_name') or t) ~ ' (' ~ grund ~ ')'] -%}
                   {%- endif -%}
                 {%- endfor -%}
@@ -378,7 +434,13 @@ script:
     sequence:
       - action: script.jotunland_thermostate
         data:
-          temperatur: "{{ states('input_number.jotunland_komfort_temperatur') | float(21) + 2 }}"
+          # je Heizkörper 2 °C über seiner Komforttemperatur; „Nur von Hand“ bleibt unberührt
+          soll: >
+            {%- set ns = namespace(z={}) -%}
+            {%- for t, p in (state_attr('sensor.jotunland_heizplan', 'plan') or {}).items() -%}
+              {%- set ns.z = dict(ns.z, **{t: p.warm + 2}) -%}
+            {%- endfor -%}
+            {{ ns.z }}
       - delay: "01:00:00"
       - action: automation.trigger
         target:
@@ -538,60 +600,93 @@ automation:
   - id: jotunland_heizzeiten
     alias: "Heizung: Heizzeiten"
     description: >
-      Setzt alle Thermostate zu Beginn der Heizzeit auf Komfort und am Ende
-      auf Absenktemperatur. Reagiert auch auf Änderungen der Temperaturen.
+      Stellt jedes Thermostat zu Beginn seiner Heizzeit auf Komfort und am Ende auf
+      Absenktemperatur – mit den Werten fürs Haus oder eigenen je Heizkörper (sensor.jotunland_heizplan).
+      Gestellt wird nur, wo sich der Plan ändert: von Hand Eingestelltes gilt bis zum nächsten Wechsel.
       Ausgeschaltete Thermostate (Fenster offen, Sommer) bleiben aus.
-    mode: restart
+    mode: queued
+    max: 10
     triggers:
-      - trigger: time
-        at: input_datetime.jotunland_heizen_start
-      - trigger: time
-        at: input_datetime.jotunland_heizen_ende
       - trigger: state
-        entity_id:
-          - input_number.jotunland_komfort_temperatur
-          - input_number.jotunland_eco_temperatur
-          - input_datetime.jotunland_heizen_start
-          - input_datetime.jotunland_heizen_ende
-      - trigger: state
-        entity_id: input_boolean.jotunland_abwesend
+        entity_id: sensor.jotunland_heizplan
+        attribute: plan
+        id: plan
       - trigger: homeassistant
         event: start
+        id: start
+    variables:
+      # Thermostate mit neuem Sollwert. Beim Start und von anderen Abläufen ausgelöst (Boost, Sommer): alle.
+      # Ohne alten Plan (Vorlagen neu geladen) hat sich nichts geändert.
+      alle: "{{ trigger.id | default('') != 'plan' }}"
+      geaendert: >
+        {%- set ns = namespace(l=[]) -%}
+        {%- if not alle and trigger.from_state and trigger.to_state -%}
+          {%- set alt = trigger.from_state.attributes.get('plan') -%}
+          {%- set neu = trigger.to_state.attributes.get('plan') -%}
+          {%- if alt is mapping and neu is mapping -%}
+            {%- for t, p in neu.items() if t not in alt or alt[t].soll != p.soll -%}
+              {%- set ns.l = ns.l + [t] -%}
+            {%- endfor -%}
+          {%- endif -%}
+        {%- endif -%}
+        {{ ns.l }}
     conditions:
       - condition: state
         entity_id: input_boolean.jotunland_sommerbetrieb
         state: "off"
+      - condition: template
+        value_template: "{{ alle or geaendert | count > 0 }}"
     actions:
+      # Beim Start rechnet Home Assistant den Plan erst noch aus
+      - wait_template: "{{ state_attr('sensor.jotunland_heizplan', 'plan') is mapping }}"
+        timeout: "00:02:00"
+        continue_on_timeout: false
       - variables:
-          # direkt berechnet statt über binary_sensor.jotunland_heizzeit,
-          # damit es auch in genau der Sekunde des Zeit-Triggers stimmt
-          komfort: >
-            {{ today_at(states('input_datetime.jotunland_heizen_start')) <= now()
-               < today_at(states('input_datetime.jotunland_heizen_ende'))
-               and is_state('input_boolean.jotunland_abwesend', 'off') }}
-          temperatur: >
-            {{ states('input_number.jotunland_komfort_temperatur' if komfort
-                      else 'input_number.jotunland_eco_temperatur') | float }}
-          zeit: >
-            {{ states('input_datetime.jotunland_heizen_start')[:5] }}–{{ states('input_datetime.jotunland_heizen_ende')[:5] }}
+          plan: "{{ state_attr('sensor.jotunland_heizplan', 'plan') }}"
+          auswahl: >
+            {%- set ns = namespace(z={}) -%}
+            {%- for t, p in plan.items() if alle or t in geaendert -%}
+              {%- set ns.z = dict(ns.z, **{t: p.soll}) -%}
+            {%- endfor -%}
+            {{ ns.z }}
+          # „Komfort 21,0 °C – Heizzeit 06:00–22:00“, eigene Pläne mit Namen dahinter
+          was: >
+            {%- set weg = is_state('input_boolean.jotunland_abwesend', 'on') -%}
+            {%- set ns = namespace(l=[], haus=[], alle_haus=0, p=none) -%}
+            {%- for t, p in plan.items() -%}
+              {%- if not p.eigen -%}
+                {%- set ns.alle_haus = ns.alle_haus + 1 -%}
+                {%- if t in auswahl -%}{%- set ns.haus = ns.haus + [state_attr(t, 'friendly_name') or t] -%}{%- set ns.p = p -%}{%- endif -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- macro satz(p) -%}
+              {{ 'Komfort' if p.komfort else 'Absenkung' }} {{ (p.soll | round(1) | string).replace('.', ',') }} °C – {{ 'Heizzeit ' ~ p.zeit if p.komfort else ('abwesend' if weg else 'außerhalb der Heizzeit ' ~ p.zeit) }}
+            {%- endmacro -%}
+            {%- if ns.p -%}
+              {%- set ns.l = [(ns.haus | join(', ') ~ ': ' if ns.haus | count < ns.alle_haus else '') ~ satz(ns.p)] -%}
+            {%- endif -%}
+            {%- for t, p in plan.items() if p.eigen and t in auswahl -%}
+              {%- set ns.l = ns.l + [(state_attr(t, 'friendly_name') or t) ~ ' (eigener Plan): ' ~ satz(p)] -%}
+            {%- endfor -%}
+            {{ ns.l | join(' · ') }}
           # Thermostate, die das Skript nicht anfasst – mit Grund, damit die Sperre sichtbar ist
           uebersprungen: >
             {%- set ns = namespace(l=[]) -%}
-            {%- for c in states.climate | rejectattr('state', 'in', ['heat', 'auto']) -%}
+            {%- for c in states.climate | rejectattr('state', 'in', ['heat', 'auto']) if c.entity_id in auswahl -%}
               {%- set ns.l = ns.l + [c.name ~ ' (' ~ ('aus' if c.state == 'off' else 'keine Rückmeldung') ~ ')'] -%}
             {%- endfor -%}
             {{ ns.l | join(', ') }}
+      - condition: template
+        value_template: "{{ auswahl | count > 0 }}"
       # erst die Entscheidung ins Logbuch – das Skript wartet danach bis zu 60 s auf die Thermostate
       - action: logbook.log
         data:
           name: Jotunland Heizung
           entity_id: input_number.jotunland_komfort_temperatur
-          message: >
-            {{ 'Komfort' if komfort else 'Absenkung' }} {{ (temperatur | round(1) | string).replace('.', ',') }} °C –
-            {{ 'Heizzeit ' ~ zeit if komfort else ('abwesend' if is_state('input_boolean.jotunland_abwesend', 'on') else 'außerhalb der Heizzeit ' ~ zeit) }}{{ ' · übersprungen: ' ~ uebersprungen if uebersprungen }}
+          message: "{{ was }}{{ ' · übersprungen: ' ~ uebersprungen if uebersprungen }}"
       - action: script.jotunland_thermostate
         data:
-          temperatur: "{{ temperatur }}"
+          soll: "{{ auswahl }}"
 
   - id: jotunland_sommerbetrieb
     alias: "Heizung: Sommerbetrieb"

@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.3.0
+Eigener Heizplan je Heizkörper, neue Bedienung (Paket-Version 10 – nach dem Update einmal
+Einrichtung → „Aktualisieren“, sonst fehlen die eigenen Heizpläne)
+
+**Heizung**
+- **Eigener Heizplan** im Raumblatt: „Wie das Haus“, „Eigene Werte“ (Komfort- und Absenktemperatur, eigene
+  Zeiten) oder „Nur von Hand“. Ohne Auswahl bleibt alles, wie es war
+- Gestellt wird nur noch, wo sich etwas ändert: Von Hand Verstelltes bleibt bis zum nächsten Wechsel dieses
+  Heizkörpers. „Abwesend“ und „Boost“ richten sich nach den eigenen Werten
+- Heizzeiten dürfen über Mitternacht gehen; zwei gleiche Zeiten heißen den ganzen Tag Komfort
+- Wechselt der Heizplan, während ein Fenster offen ist, gilt nach dem Schließen der neue Sollwert
+
+**Bedienung**
+- Drehregler für die Solltemperatur und ein Tagesband, auf dem man die Heizzeiten zieht
+- Seitlich über eine Kachel wischen dimmt Lampen und fährt Rollläden
+- Hausbild auf dem Handy: Dach, Auto, Fenster und Speicher lassen sich antippen
+- „Licht aus“ lässt sich rückgängig machen, mit der Helligkeit von vorher
+- Zahlen rollen, Auswahl und Blätter gleiten. Wer im System „Bewegung reduzieren“ eingestellt hat, sieht das nicht
+- Behoben: Die Esc-Taste schloss ein Blatt nicht, wenn das zuletzt bediente Feld gerade gesperrt war
+
+## 1.2.0
+Heizen nach dem Raumthermometer (Paket-Version bleibt 9 – keine Neuinstallation nötig)
+
+- **„Nach Raumfühler heizen“** im Raumblatt, für Thermostate, die einen externen Fühler annehmen (z. B.
+  SONOFF TRVZB an Zigbee2MQTT): Das Thermostat regelt nach dem Raumthermometer im selben Raum statt
+  nach seinem Fühler direkt am Heizkörper. Aus, bis du es einschaltest
+- Der Raumwert geht bei jeder Änderung und alle 30 Minuten an das Thermostat. Meldet der Raumfühler
+  länger nichts, misst das Thermostat wieder selbst, und umgekehrt. Beides steht als Entscheidung im Verlauf
+- Hinweis auf der Startseite, wenn der Raumfühler fehlt oder die Übertragung angehalten wurde
+- Beim Anlernen eines Thermostats oder Raumthermometers wird die Verbindung gleich angeboten
+
 ## 1.1.0
 Geräte anlernen und Automationen bauen (Paket-Version bleibt 9 – keine Neuinstallation nötig)
 

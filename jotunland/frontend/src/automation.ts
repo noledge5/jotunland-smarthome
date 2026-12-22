@@ -38,6 +38,7 @@ export interface Model {
 }
 export type Config = Record<string, unknown>;
 
+export const NOT_LOADED = "Gespeichert, aber Home Assistant lädt den Ablauf nicht. Vermutlich fehlt in der configuration.yaml die Zeile „automation: !include automations.yaml“.";
 export const ID_PREFIX = "jotunland_eigen_";
 export const LOG_NAME = "Jotunland Automation";
 export const SURPLUS = "sensor.jotunland_pv_ueberschuss";

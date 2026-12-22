@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import {
-  AppWindow, Battery, Blinds, CircleGauge, DoorOpen, Droplet, Droplets, Eye, Fan, Flame, Gauge, Lightbulb, Lock, Minus, Play, Plug, Plus, Power, Thermometer, ToggleRight, Tv,
+  AppWindow, Battery, Blinds, CircleGauge, DoorOpen, Droplet, Droplets, Eye, Fan, Flame, Gauge, Lightbulb, LightbulbOff, Lock, Minus, Play, Plug, Plus, Power, Thermometer, ToggleRight, Tv,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useHass } from "../ha/HassContext";
-import { useEntityById, useStates } from "../ha/store";
+import { store, useEntityById, useStates } from "../ha/store";
 import { fmtNum, fmtState, fmtTarget, fmtTargetShort, fmtTemp, name, unavailable } from "../format";
 import { openEntity } from "./sheets";
-import { Badge, haptic, Segments, Slider, Toggle } from "./ui";
+import { Dial } from "./Dial";
+import { Badge, haptic, Roll, Segments, Slider, tipDone, Toggle } from "./ui";
+import { RoomSensor } from "./RoomSensor";
 import { Fb, LinkBadge, useConfirm, WAIT } from "./feedback";
 
 /** Auf die Schrittweite runden – ohne Gleitkomma-Rest (20.200000000000003 → 20.2) */
@@ -64,6 +66,11 @@ export function useThermostat(id: string, windowId?: string) {
     const next = Math.min(max, Math.max(min, roundStep(target + dir * step, step)));
     if (next === target) return;
     haptic();
+    set(next);
+  };
+  /** Wert übernehmen; mehrere kurz nacheinander werden zu einem Befehl */
+  const set = (next: number) => {
+    if (dead || off) return;
     setDraft(next);
     window.clearTimeout(pending.current?.timer);
     pending.current = {
@@ -78,7 +85,7 @@ export function useThermostat(id: string, windowId?: string) {
   const setMode = (m: string) => fbM.send(m, (e) => e[id]?.state === m, WAIT.thermostat, "climate", "set_hvac_mode", { entity_id: id, hvac_mode: m });
 
   return {
-    entity, target, off, dead, windowOpen, change, setMode,
+    entity, target, off, dead, windowOpen, change, set, setMode, min, max, step,
     heating: a.hvac_action === "heating" && !off,
     locked: dead || off || target === undefined,
     atMin: target !== undefined && target <= min,
@@ -95,15 +102,15 @@ export function useThermostat(id: string, windowId?: string) {
 }
 type Thermo = ReturnType<typeof useThermostat>;
 
-export function Stepper({ t, big }: { t: Thermo; big?: boolean }) {
+export function Stepper({ t }: { t: Thermo }) {
   return (
-    <div className={`stepper ${big ? "big" : ""}`}>
-      <button type="button" className="round" aria-label="Kälter" disabled={t.locked || t.atMin} onClick={() => t.change(-1)}><Minus size={big ? 24 : 18} /></button>
+    <div className="stepper">
+      <button type="button" className="round" aria-label="Kälter" disabled={t.locked || t.atMin} onClick={() => t.change(-1)}><Minus size={18} /></button>
       <output className={t.fb.sending ? "sending" : ""}>
         <small>Soll</small>
-        <b>{t.targetText}</b>
+        <b><Roll text={t.targetText} /></b>
       </output>
-      <button type="button" className="round" aria-label="Wärmer" disabled={t.locked || t.atMax} onClick={() => t.change(1)}><Plus size={big ? 24 : 18} /></button>
+      <button type="button" className="round" aria-label="Wärmer" disabled={t.locked || t.atMax} onClick={() => t.change(1)}><Plus size={18} /></button>
     </div>
   );
 }
@@ -130,7 +137,7 @@ export function RoomCard({ id, title, windowId, humidityId, onOpen }: { id: stri
       <button type="button" className="room-open" onClick={onOpen ?? (() => openEntity(id))} aria-label={`${title} öffnen`}>
         <span className="room-name">{title}</span>
         <span className="room-now">
-          <b>{fmtNum(t.current, 1)}</b>{t.current !== undefined && <i>°C</i>}
+          <b><Roll text={fmtNum(t.current, 1)} /></b>{t.current !== undefined && <i>°C</i>}
         </span>
         <span className="room-sub">
           {humidity && !unavailable(humidity) && <span><Droplet size={12} /> {fmtState(humidity)}</span>}
@@ -149,15 +156,14 @@ export function ThermostatPanel({ id, windowId }: { id: string; windowId?: strin
   if (!t.entity) return null;
   return (
     <div className="panel">
-      <div className="thermo-now">
-        <div className={t.heating ? "tone-heat" : ""}>
-          <b>{fmtNum(t.current, 1)}</b>{t.current !== undefined && <i>°C</i>}
-          <div className="room-sub"><ThermoBadges t={t} id={id} /></div>
-        </div>
-        <Stepper t={t} big />
-      </div>
+      <Dial value={t.target} current={t.current} min={t.min} max={t.max} step={t.step} heating={t.heating} locked={t.locked} text={t.targetText} sending={t.fb.sending} onCommit={t.set}>
+        <button type="button" className="round" aria-label="Kälter" disabled={t.locked || t.atMin} onClick={() => t.change(-1)}><Minus size={24} /></button>
+        <button type="button" className="round" aria-label="Wärmer" disabled={t.locked || t.atMax} onClick={() => t.change(1)}><Plus size={24} /></button>
+      </Dial>
+      <div className="dial-badges"><ThermoBadges t={t} id={id} /></div>
       {t.modes.length > 1 && <Segments label="Modus" value={t.mode} options={t.modes} disabled={t.dead} onChange={t.setMode} />}
       <Fb fb={t.fb} blocked={t.blocked} entity={id} />
+      <RoomSensor key={id} climate={id} />
     </div>
   );
 }
@@ -337,17 +343,75 @@ function tileState(e: HassEntity): string {
   return fmtState(e);
 }
 
-/** Kachel: Antippen öffnet die Details, der Knopf links schaltet direkt */
+/** Seitliches Wischen über eine Kachel verstellt Helligkeit oder Öffnung. Senkrecht bleibt Scrollen. */
+function useSwipeLevel(id: string, entity: HassEntity | undefined, toggle: (v?: boolean) => void) {
+  const fb = useConfirm<number>();
+  const cover = id.startsWith("cover.");
+  const can = !!entity && !unavailable(entity) && (isDimmable(entity) || (cover && entity.attributes.current_position != null));
+  const now = !entity ? 0 : cover ? Number(entity.attributes.current_position ?? 0) : entity.state === "on" ? (brightnessOf(entity) ?? 100) : 0;
+  const start = useRef<{ x: number; from: number; id: number; active: boolean } | null>(null);
+  const swiped = useRef(false);
+  const [local, setLocal] = useState<number>();
+  const level = local ?? (fb.sending ? fb.value! : now);
+  const down = (e: PointerEvent) => {
+    swiped.current = false;
+    if (e.button === 0) start.current = { x: e.clientX, from: level, id: e.pointerId, active: false };
+  };
+  const move = (e: PointerEvent<HTMLElement>) => {
+    const s = start.current;
+    if (!s || s.id !== e.pointerId) return;
+    const dx = e.clientX - s.x;
+    if (!s.active) {
+      if (Math.abs(dx) < 10) return;
+      s.active = swiped.current = true;
+      s.x = e.clientX;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      haptic();
+      return setLocal(s.from);
+    }
+    const grid = cover ? 5 : 1;
+    setLocal(Math.max(0, Math.min(100, Math.round((s.from + (dx / e.currentTarget.clientWidth) * 100) / grid) * grid)));
+  };
+  const up = () => {
+    const s = start.current;
+    start.current = null;
+    if (!s?.active || local === undefined) return;
+    setLocal(undefined);
+    if (local === s.from) return;
+    haptic("success");
+    tipDone("wischen");
+    const near = (x: unknown, tol: number) => x != null && Math.abs(Number(x) - local) <= tol;
+    if (cover) void fb.send(local, (e) => near(e[id]?.attributes.current_position, 4), WAIT.wallbox, "cover", "set_cover_position", { entity_id: id, position: local });
+    else if (local === 0) toggle(false);
+    else void fb.send(local, (e) => e[id]?.state === "on" && near(brightnessOf(e[id]), 2), WAIT.schalter, "light", "turn_on", { entity_id: id, brightness_pct: local });
+  };
+  const cancel = () => {
+    start.current = null;
+    setLocal(undefined);
+  };
+  // Nach dem Wischen folgt noch ein „click“ – der soll weder öffnen noch schalten
+  const onClickCapture = (e: MouseEvent) => {
+    if (!swiped.current) return;
+    swiped.current = false;
+    e.stopPropagation();
+    e.preventDefault();
+  };
+  return { can, level, fb, dragging: local !== undefined, cover, handlers: can ? { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: cancel, onClickCapture } : {} };
+}
+
+/** Kachel: Antippen öffnet die Details, der Knopf links schaltet direkt, Wischen dimmt */
 export function EntityTile({ id }: { id: string }) {
   const entity = useEntityById(id);
   const { on, toggle, fb } = useToggle(id);
+  const swipe = useSwipeLevel(id, entity, toggle);
   if (!entity) return null;
   const Icon = iconFor(entity);
   const dead = unavailable(entity);
   const active = canToggle(id) ? on : isOn(entity);
   const domain = id.split(".")[0];
   return (
-    <article className={`tile ${active ? "on" : ""} ${dead ? "dead" : ""}`} data-domain={domain}>
+    <article className={`tile ${active ? "on" : ""} ${dead ? "dead" : ""} ${swipe.can ? "dims" : ""} ${swipe.dragging ? "swiping" : ""}`} data-domain={domain} {...swipe.handlers}>
+      {swipe.can && <span className="tile-level" aria-hidden="true"><i style={{ transform: `scaleX(${swipe.level / 100})` }} /></span>}
       {canToggle(id) ? (
         <button
           type="button"
@@ -368,7 +432,7 @@ export function EntityTile({ id }: { id: string }) {
       )}
       <button type="button" className="tile-open" onClick={() => openEntity(id)}>
         <span className="tile-name">{name(entity)}</span>
-        <span className="tile-state">{fb.sending ? (fb.value ? "wird eingeschaltet …" : "wird ausgeschaltet …") : fb.timedOut ? <span className="fb bad">keine Rückmeldung</span> : tileState(entity)}</span>
+        <span className="tile-state">{swipe.dragging ? (swipe.cover ? `${swipe.level} % offen` : swipe.level ? `${swipe.level} %` : "Aus") : swipe.fb.timedOut ? <span className="fb bad">keine Rückmeldung</span> : fb.sending ? (fb.value ? "wird eingeschaltet …" : "wird ausgeschaltet …") : fb.timedOut ? <span className="fb bad">keine Rückmeldung</span> : tileState(entity)}</span>
       </button>
     </article>
   );
@@ -475,6 +539,29 @@ export function DevicePanel({ id }: { id: string }) {
 
 /** Wie viele Lichter in dieser Liste sind an? */
 export const useLightsOn = (ids: string[]) => useStates((s) => ids.filter((id) => id.startsWith("light.") && s[id]?.state === "on"));
+
+/** Lichter eines Raums aus, mit „Rückgängig“ und der Helligkeit von vorher */
+export function LightsOff({ ids }: { ids: string[] }) {
+  const { callService, notify } = useHass();
+  const lights = useLightsOn(ids);
+  if (!lights.length) return null;
+  const off = async () => {
+    haptic();
+    const before = lights.map((id) => [id, store.states[id]?.attributes.brightness] as const);
+    try {
+      await callService("light", "turn_off", { entity_id: lights });
+    } catch {
+      return; // den Fehler meldet callService
+    }
+    notify(lights.length === 1 ? "Licht aus" : `${lights.length} Lichter aus`, "ok", {
+      label: "Rückgängig",
+      run: () => {
+        for (const [entity_id, brightness] of before) callService("light", "turn_on", { entity_id, ...(typeof brightness === "number" ? { brightness } : {}) }).catch(() => undefined);
+      },
+    });
+  };
+  return <button type="button" className="btn small" onClick={off}><LightbulbOff size={14} /> {lights.length === 1 ? "Licht aus" : `${lights.length} Lichter aus`}</button>;
+}
 
 /** Aktueller Zustand einer Entität als Text – zeichnet nur sich selbst neu */
 export function LiveState({ id }: { id: string }) {

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp, Bell, ChevronLeft, ChevronRight, DoorOpen, ExternalLink, Flame, Lightbulb, LoaderCircle, Moon, PencilLine, Plus, Save, Sparkles, Sun, Trash2, TriangleAlert, type LucideIcon,
+  ArrowUp, Bell, ChevronLeft, ChevronRight, DoorOpen, ExternalLink, Flame, Lightbulb, LoaderCircle, Moon, PencilLine, Plus, Save, Sparkles, Sun, Thermometer, Trash2, TriangleAlert, type LucideIcon,
 } from "lucide-react";
 import { errorText, useHass } from "../ha/HassContext";
 import { openHomeAssistant } from "../ha/connection";
-import { store, useStates } from "../ha/store";
+import { automationAppears, automationById, store, useStates } from "../ha/store";
 import {
-  AWAY, build, complete, counterpart, describeAction, describeCond, describeTrigger, emptyModel, newId, parse, ready, suggestAlias, SURPLUS,
+  AWAY, build, complete, counterpart, describeAction, describeCond, describeTrigger, emptyModel, newId, NOT_LOADED, parse, ready, suggestAlias, SURPLUS,
   type Action, type Cond, type Config, type Model, type Step, type Trigger,
 } from "../automation";
+import { SENSOR_PREFIX } from "../roomSensor";
 import { draftStore, startDraft } from "../drafts";
 import { StepSheet, stepIcon, type Part } from "../components/steps";
 import { ask, Card, Empty, Skeleton } from "../components/ui";
@@ -90,15 +91,6 @@ function StepCard({ part, title, sub, list, add, onEdit, onUp }: { part: Part; t
   );
 }
 
-const appears = (id: string, ms: number) =>
-  new Promise<boolean>((resolve) => {
-    const has = () => Object.values(store.states).some((e) => e.entity_id.startsWith("automation.") && e.attributes.id === id);
-    if (has()) return resolve(true);
-    const done = (ok: boolean) => (off(), window.clearTimeout(t), resolve(ok));
-    const off = store.subscribe(() => has() && done(true));
-    const t = window.setTimeout(() => done(false), ms);
-  });
-
 function Editor({ initial, existing, raw }: { initial: Model; existing?: string; raw?: Config }) {
   const { automationApi, notify } = useHass();
   const [m, setM] = useState(initial);
@@ -133,8 +125,8 @@ function Editor({ initial, existing, raw }: { initial: Model; existing?: string;
         if (JSON.stringify(now) !== JSON.stringify(raw) && !(await ask({ title: "Inzwischen geändert", text: "Der Ablauf wurde an anderer Stelle geändert, zum Beispiel im Editor von Home Assistant. Überschreiben?", action: "Überschreiben", danger: true }))) return;
       }
       await automationApi("POST", id, build(final, store.states));
-      if (!(await appears(id, 10_000))) {
-        setErr("Gespeichert, aber Home Assistant lädt den Ablauf nicht. Vermutlich fehlt in der configuration.yaml die Zeile „automation: !include automations.yaml“.");
+      if (!(await automationAppears(id, 10_000))) {
+        setErr(NOT_LOADED);
         return;
       }
       const here = alive.current;
@@ -215,7 +207,7 @@ function Existing({ id }: { id: string }) {
     );
     return () => void (stopped = true);
   }, [automationApi, id]);
-  const title = useStates((s) => String(Object.values(s).find((e) => e.entity_id.startsWith("automation.") && e.attributes.id === id)?.attributes.friendly_name ?? "Ablauf"));
+  const title = useStates((s) => String(automationById(s, id)?.attributes.friendly_name ?? "Ablauf"));
 
   if (state && "model" in state && state.model) return <Editor initial={state.model} existing={id} raw={state.raw} />;
   return (
@@ -231,7 +223,13 @@ function Existing({ id }: { id: string }) {
           )}
         </Card>
       )}
-      {state && "model" in state && (
+      {state && "model" in state && id.startsWith(SENSOR_PREFIX) && (
+        <Card>
+          <Empty icon={Thermometer}>Dieser Ablauf gibt die Raumtemperatur an ein Thermostat weiter. Ein- und ausschalten kannst du ihn beim Raum unter „Nach Raumfühler heizen“ – dann misst das Thermostat danach auch wieder selbst.</Empty>
+          <a className="btn primary wide" href="#/heizung">Zur Heizung</a>
+        </Card>
+      )}
+      {state && "model" in state && !id.startsWith(SENSOR_PREFIX) && (
         <Card>
           <Empty icon={ExternalLink}>Dieser Ablauf kann mehr, als der Baukasten darstellt. Damit nichts verloren geht, änderst du ihn im Editor von Home Assistant.</Empty>
           <button type="button" className="btn primary wide" onClick={() => openHomeAssistant(`/config/automation/edit/${encodeURIComponent(id)}`, settings.url)}>In Home Assistant öffnen</button>

@@ -7,6 +7,7 @@ import { fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, unavailable,
 import { linkOf } from "./feedback";
 import { acThorRoles, useWallbox } from "./systems";
 import { openEntity, openRoom, openSystem, type SheetTarget } from "./sheets";
+import { haptic, Roll, Tip, tipDone } from "./ui";
 import { flow, H, houseSvg, pt, roofZ, W, type V3 } from "./houseArt";
 
 /** Stufen statt Messwerte: das Bild wird nur neu gezeichnet, wenn sich sichtbar etwas ändert */
@@ -59,7 +60,7 @@ export function EnergyHeadline() {
   return (
     <a className="headline" data-tone={h.tone} href="#/energie">
       <span>{h.label}</span>
-      <b>{h.value}</b>
+      <b><Roll text={h.value} /></b>
       <small>{h.sub}</small>
     </a>
   );
@@ -157,6 +158,42 @@ function usePins(): Pin[] {
 }
 
 const openTarget = (t: SheetTarget) => (t.kind === "entity" ? openEntity(t.id) : t.kind === "room" ? openRoom(t.climate) : openSystem(t.id));
+
+/** Antippbare Bauteile auf dem Handy: Mitte und Größe in den Maßen des Hausbilds */
+const ZONES: [string, string, number, number, number, number][] = [
+  ["pv", "Photovoltaik", 448, 150, 230, 170],
+  ["wallbox", "Wallbox", 205, 275, 180, 110],
+  ["raum", "Heizung", 425, 292, 120, 72],
+  ["batterie", "Batterie", 540, 400, 90, 150],
+  ["warmwasser", "Warmwasser", 640, 400, 100, 150],
+  ["netz", "Stromnetz", 870, 290, 100, 220],
+];
+const CROP = [36, 18, 896, 542];
+
+/** Hausbild auf dem Handy: ohne Schilder, dafür öffnet jedes Bauteil seine Bedienung.
+    Dieselben Blätter öffnen die Messwerte darunter – deshalb hier für Vorleseprogramme und Tastatur stumm. */
+export function HouseTap() {
+  const pins = usePins();
+  const go = (id: string) => {
+    haptic();
+    tipDone("haus");
+    const pin = pins.find((p) => p.id === id);
+    if (id === "raum") window.location.hash = "#/heizung";
+    else if (id === "netz") window.location.hash = "#/energie";
+    else if (pin?.target) openTarget(pin.target);
+  };
+  return (
+    <>
+      <div className="house-tap" aria-hidden="true">
+        <HouseArt crop />
+        {ZONES.filter(([id]) => (id === "raum" ? pins.some((p) => p.id.startsWith("raum:")) : pins.some((p) => p.id === id))).map(([id, label, x, y, w, h]) => (
+          <button key={id} type="button" tabIndex={-1} title={label} style={{ left: `${((x - w / 2 - CROP[0]) / CROP[2]) * 100}%`, top: `${((y - h / 2 - CROP[1]) / CROP[3]) * 100}%`, width: `${(w / CROP[2]) * 100}%`, height: `${(h / CROP[3]) * 100}%` }} onClick={() => go(id)} />
+        ))}
+      </div>
+      <Tip id="haus">Tippe auf Dach, Auto, Fenster oder Speicher.</Tip>
+    </>
+  );
+}
 
 /* ---------- Anordnung: pro HA-Benutzer gespeichert, lokal als Fallback ---------- */
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0
+Taster und Fernbedienungen (Paket-Version bleibt 10 – keine Neuinstallation nötig)
+
+- **„Taster oder Fernbedienung“** als Auslöser im Baukasten: Blatt öffnen, Taste drücken, fertig. Jotunland hört mit
+  und erkennt Gerät und Druckart (kurz, doppelt, lange). Das klappt auch beim allerersten Druck – vorher kennt
+  Zigbee2MQTT die Taste noch gar nicht. Bekannte Tasten stehen auch zur Auswahl
+- **„Umschalten“** als neue Aktion für Lampen, Schalter und Ventilatoren. Am Taster ist sie vorgewählt
+- Vorlage „Taster belegen“, auch gleich nach dem Koppeln eines neuen Tasters
+- Taster an Zigbee2MQTT werden als „Taster“ erkannt und bekommen beim Einrichten einen passenden Namen
+- Abläufe mit Taster, die im Editor von Home Assistant gebaut wurden, lassen sich jetzt im Baukasten ändern
+- Behoben: Auf sehr schmalen Handys ragten lange Wörter aus der Auswahl
+
 ## 1.3.0
 Eigener Heizplan je Heizkörper, neue Bedienung (Paket-Version 10 – nach dem Update einmal
 Einrichtung → „Aktualisieren“, sonst fehlen die eigenen Heizpläne)

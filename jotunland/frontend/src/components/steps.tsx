@@ -1,12 +1,13 @@
-import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Bell, CalendarDays, Check, ChevronRight, Clock, Gauge, Hourglass, Moon, Palmtree, Power, Search, Sparkles, Sun, Sunset, Thermometer, Trash2, type LucideIcon,
+  Bell, CalendarDays, Check, ChevronRight, Clock, Gauge, Hourglass, Moon, Palmtree, Pointer, Power, Search, Sparkles, Sun, Sunset, Thermometer, Trash2, type LucideIcon,
 } from "lucide-react";
 import { useHass } from "../ha/HassContext";
 import { store, useEntityById } from "../ha/store";
 import {
   AWAY, complete, DAY_DE, DAYS, SERVICES, serviceOf, stateWords, SURPLUS, type Action, type Cond, type Service, type Step, type Trigger,
 } from "../automation";
+import { isRelease, pressKey, pressLabel, useButtons, type Press } from "../buttons";
 import { INTERNAL_SCRIPT } from "../setup";
 import type { EntityInfo } from "../discovery";
 import { fmtNum, fmtState, isNumeric, name, norm } from "../format";
@@ -177,6 +178,73 @@ function ActionFields({ a, set }: { a: Extract<Action, { k: "do" }>; set: (a: Ac
   );
 }
 
+/** Taster: mithören, was gedrückt wird – oder aus den bekannten Tasten wählen */
+function ButtonFields({ x, set }: { x: Extract<Trigger, { k: "button" }>; set: (t: Trigger) => void }) {
+  const { devices, areaName } = useHass();
+  const { byDevice, heard: raw, error } = useButtons();
+  const [heard, setHeard] = useState<typeof raw>();
+  const last = useRef<{ device: string; at: number }>(undefined);
+  const latest = useRef(set);
+  latest.current = set;
+  useEffect(() => {
+    if (!raw) return;
+    // Halten meldet danach noch das Loslassen – gemeint war das Halten
+    if (isRelease(raw.press) && last.current?.device === raw.device && Date.now() - last.current.at < 15_000) return;
+    last.current = { device: raw.device, at: Date.now() };
+    setHeard(raw);
+    latest.current({ k: "button", device: raw.device, press: raw.press });
+  }, [raw]);
+
+  const d = devices[x.device];
+  const title = (id: string) => devices[id]?.name_by_user || devices[id]?.name || "Gerät ohne Namen";
+  const known = Object.keys(byDevice ?? {}).filter((id) => devices[id]).sort((a, b) => title(a).localeCompare(title(b), "de"));
+  const presses: Press[] = [...(byDevice?.[x.device] ?? [])];
+  if (x.press.type && !presses.some((p) => pressKey(p) === pressKey(x.press))) presses.push(x.press);
+  // Zwei Tasten mit gleichem Text wären nicht zu unterscheiden
+  const labels = presses.map(pressLabel);
+  const options = presses.map((p, i) => ({ value: pressKey(p), label: labels.filter((l) => l === labels[i]).length > 1 ? `${labels[i]} (${p.subtype ?? p.type})` : labels[i] }));
+  return (
+    <>
+      <div className="listening" role="status">
+        <span className="ear" key={heard?.n ?? 0} data-heard={!!heard || undefined}>{heard ? <Check size={22} /> : <Pointer size={22} />}</span>
+        <div>
+          <strong>{heard ? `Erkannt: ${pressLabel(heard.press)}` : x.device && x.press.type ? "Andere Taste? Einfach drücken" : "Drück jetzt die Taste"}</strong>
+          <p className="muted">{heard ? `${title(heard.device)}. Andere Taste? Einfach noch einmal drücken.` : "Genau so, wie du sie später benutzt: kurz, doppelt oder lange. Was in Home Assistant schon daran hängt, wird dabei auch ausgelöst."}</p>
+        </div>
+      </div>
+      {error && <p className="note bad" role="alert">Taster lassen sich nicht abfragen: {error}</p>}
+      {x.device ? (
+        <>
+          <button type="button" className="chosen" onClick={() => set({ k: "button", device: "", press: {} })}>
+            <span className="icon-disc"><Pointer size={18} /></span>
+            <span><b>{title(x.device)}</b><small>{d ? areaName(d.area_id) ?? "Ohne Raum" : "gibt es in Home Assistant nicht mehr"}</small></span>
+            <span className="muted">Ändern</span>
+          </button>
+          {options.length > 0 && <Choices label="Taste" value={x.press.type ? pressKey(x.press) : ""} options={options} onChange={(k) => set({ ...x, press: presses.find((p) => pressKey(p) === k)! })} />}
+        </>
+      ) : (
+        known.length > 0 && (
+          <div className="picker">
+            <section>
+              <h3>Oder auswählen</h3>
+              <ul>
+                {known.map((id) => (
+                  <li key={id}>
+                    <button type="button" className="pick" onClick={() => set({ k: "button", device: id, press: byDevice![id].length === 1 ? byDevice![id][0] : {} })}>
+                      <Pointer size={18} /><span>{title(id)}</span><small>{areaName(devices[id]?.area_id) ?? "Ohne Raum"}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        )
+      )}
+      {byDevice && !error && !x.device && !known.length && <p className="hint">Noch keine Taste bekannt. Viele Zigbee-Taster meldet Zigbee2MQTT erst nach dem ersten Druck. Einen neuen Taster koppelst du unter <a href="#/geraete/neu">Neues Gerät</a>.</p>}
+    </>
+  );
+}
+
 /* ------------------------------------------------- Arten von Schritten -- */
 
 interface Kind {
@@ -190,6 +258,7 @@ interface Kind {
 const KINDS: Record<Part, Kind[]> = {
   triggers: [
     { icon: Power, title: "Gerät ändert sich", text: "Fenster geht auf, Licht geht an, jemand kommt heim", use: "state", make: () => ({ k: "state", entity: "", to: "", min: 0 }) },
+    { icon: Pointer, title: "Taster oder Fernbedienung", text: "Kurz, doppelt oder lange gedrückt", make: () => ({ k: "button", device: "", press: {} }) },
     { icon: Gauge, title: "Messwert", text: "Temperatur unter 18 °C, Feuchte über 65 %", use: "number", make: () => ({ k: "number", entity: "", op: "above", value: NaN, min: 0 }) },
     { icon: Sun, title: "PV-Überschuss", text: "Genug Sonnenstrom übrig", needs: SURPLUS, make: () => ({ k: "number", entity: SURPLUS, op: "above", value: 1500, min: 10 }) },
     { icon: Clock, title: "Uhrzeit", text: "Jeden Tag zur selben Zeit", make: () => ({ k: "time", at: "22:00" }) },
@@ -217,6 +286,7 @@ const KINDS: Record<Part, Kind[]> = {
 export function stepIcon(x: Step): LucideIcon {
   if (x.k === "time") return Clock;
   if (x.k === "sun") return Sunset;
+  if (x.k === "button") return Pointer;
   if (x.k === "days") return CalendarDays;
   if (x.k === "dark") return Moon;
   if (x.k === "notify") return Bell;
@@ -228,9 +298,11 @@ export function stepIcon(x: Step): LucideIcon {
 
 const guessUse = (part: Part, x: Step): Use => (part === "actions" ? (x.k === "do" && x.entity ? (x.entity.startsWith("climate.") ? "climate" : /^(scene|script)\./.test(x.entity) ? "scene" : "do") : "do") : x.k === "number" ? "number" : "state");
 
-function withEntity(x: Step, entity: string): Step {
+/** toggle: am Taster ist „Umschalten“ fast immer gemeint */
+function withEntity(x: Step, entity: string, toggle?: boolean): Step {
   if (x.k === "do") {
-    const first = SERVICES[entity.split(".")[0]][0];
+    const list = SERVICES[entity.split(".")[0]];
+    const first = (toggle && list.find((s) => s.service === "toggle")) || list[0];
     return { k: "do", entity, service: first.service, value: first.field?.optional ? undefined : first.field?.start };
   }
   if (x.k === "state") return { ...x, entity, to: Object.keys(stateWords(store.states[entity], entity))[0] };
@@ -245,7 +317,7 @@ const TITLES: Record<Part, [string, string]> = {
 };
 
 /** Blatt zum Anlegen oder Ändern eines Schritts: Art → Gerät → Einstellung */
-export function StepSheet({ part, value, onDone, onRemove, onClose }: { part: Part; value?: Step; onDone: (s: Step) => void; onRemove?: () => void; onClose: () => void }) {
+export function StepSheet({ part, value, toggle, onDone, onRemove, onClose }: { part: Part; value?: Step; toggle?: boolean; onDone: (s: Step) => void; onRemove?: () => void; onClose: () => void }) {
   const [x, setX] = useState<Step | undefined>(value);
   const [use, setUse] = useState<Use>(() => (value ? guessUse(part, value) : "state"));
   const [picking, setPicking] = useState(false);
@@ -270,7 +342,7 @@ export function StepSheet({ part, value, onDone, onRemove, onClose }: { part: Pa
   if (needsEntity && (!x.entity || picking))
     return (
       <Sheet title={title} sub="Gerät wählen" onClose={onClose}>
-        <EntityPicker use={use} onPick={(id) => (setX(withEntity(x, id)), setPicking(false))} />
+        <EntityPicker use={use} onPick={(id) => (setX(withEntity(x, id, toggle)), setPicking(false))} />
       </Sheet>
     );
 
@@ -304,6 +376,7 @@ export function StepSheet({ part, value, onDone, onRemove, onClose }: { part: Pa
             <div className="btn-row"><Time label="Von" value={x.from} onChange={(from) => setX({ ...x, from })} /><Time label="Bis" value={x.to} onChange={(to) => setX({ ...x, to })} /></div>
           </Field>
         ))}
+      {x.k === "button" && <ButtonFields x={x} set={setX} />}
       {x.k === "sun" && (
         <>
           <Segments label="Ereignis" value={x.event} onChange={(event) => setX({ ...x, event: event as "sunset" | "sunrise" })} options={[{ value: "sunset", label: "Untergang" }, { value: "sunrise", label: "Aufgang" }]} />

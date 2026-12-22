@@ -33,6 +33,8 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     src/zigbee.ts               Anlernen über Zigbee2MQTT (MQTT-Integration von HA), Name, Raum und IDs
     src/views/Builder, NewDevice; components/steps   Seiten dazu; gespeichert wird über den Add-on-Server
                                 (/jotunland/automation/<id> → automations.yaml, ID-Präfix jotunland_eigen_)
+    src/buttons.ts              Taster: Geräte-Auslöser ohne Entität (device_automation/trigger/list), Mithören über
+                                subscribe_trigger. Zigbee2MQTT legt eine Taste erst beim ersten Druck an
     src/roomSensor.ts, components/RoomSensor   Raumfühler für TRVZB: je Thermostat eine Automation
                                 (jotunland_raumfuehler_<device_id>). Zigbee2MQTT nennt die Auswahl je nach Version
                                 internal/external oder local_/remote_temperature – immer über `options` wählen

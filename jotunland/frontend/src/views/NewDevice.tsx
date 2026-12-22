@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, Radio, Router, SignalLow, Sun, TriangleAlert, Wifi, Workflow, X, Zap, type LucideIcon } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, Pointer, Radio, Router, SignalLow, Sun, TriangleAlert, Wifi, Workflow, X, Zap, type LucideIcon } from "lucide-react";
 import { errorText, useHass } from "../ha/HassContext";
 import { openHomeAssistant } from "../ha/connection";
 import type { Area, DeviceInfo } from "../ha/types";
@@ -285,6 +285,7 @@ function ideas(s: DeviceSuggestion, room: DeviceSuggestion[]): Idea[] {
   const find = (domain: string, ...dc: string[]) => s.entities.find((e) => e.domain === domain && (!dc.length || dc.includes(e.deviceClass)) && !e.meta?.hidden)?.id;
   const out: Idea[] = [];
   const name = s.currentName;
+  if (s.kind === "remote") out.push({ icon: Pointer, title: "Taster belegen", text: "Drücken schaltet ein Licht oder Gerät um", model: { triggers: [{ k: "button", device: s.device.id, press: {} }], actions: [{ k: "do", entity: "", service: "" }] } });
   const contact = find("binary_sensor", "window", "door", "opening");
   if (contact) {
     if (room.some((r) => r.kind === "thermostat")) out.push({ icon: Zap, title: "Fenster offen → Heizung aus", text: "Richtet der Assistent ein („Aktualisieren“)", href: "#/einrichtung" });

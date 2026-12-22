@@ -105,6 +105,8 @@ export class StateStore {
 }
 
 export const store = new StateStore();
+/** Namen der Geräte – für Taster, die selbst keine Entität haben */
+export const deviceNames = new Map<string, string>();
 /** Aufräumen beim Wechsel der Verbindung (Zwischenspeicher anderer Module) */
 export const onReset = new Set<Listener>();
 

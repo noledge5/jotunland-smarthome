@@ -1,4 +1,4 @@
-import { HOUSE_IDS, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry } from "../roomPlan";
+import { heatingAt, HOUSE_IDS, HOUSE_WEEKEND, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry, weekendIdsOf, type Span } from "../roomPlan";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import type { Area, DeviceInfo, RegEntity } from "./types";
 
@@ -163,6 +163,9 @@ function initialStates(): HassEntities {
     e("input_number.jotunland_warmwasser_minimum", 45, { friendly_name: "Warmwasser Minimum", min: 35, max: 60, step: 1, unit_of_measurement: "°C", mode: "slider" }),
     e("input_datetime.jotunland_heizen_start", "06:00:00", { friendly_name: "Heizen ab", has_date: false, has_time: true }),
     e("input_datetime.jotunland_heizen_ende", "22:00:00", { friendly_name: "Absenken ab", has_date: false, has_time: true }),
+    e("input_boolean.jotunland_wochenende", "off", { friendly_name: "Am Wochenende andere Heizzeiten" }),
+    e("input_datetime.jotunland_wochenende_start", "08:00:00", { friendly_name: "Heizen ab (Wochenende)", has_date: false, has_time: true }),
+    e("input_datetime.jotunland_wochenende_ende", "23:00:00", { friendly_name: "Absenken ab (Wochenende)", has_date: false, has_time: true }),
 
     e("automation.jotunland_wallbox_pv_ueberschuss", "on", { id: "jotunland_wallbox_pv_ueberschuss", friendly_name: "Wallbox: PV-Überschussladen", last_triggered: now() }),
     e("automation.jotunland_heizzeiten", "on", { id: "jotunland_heizzeiten", friendly_name: "Heizung: Heizzeiten", last_triggered: now() }),
@@ -222,16 +225,16 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
 
   /** Rechnet wie sensor.jotunland_heizplan im Paket und stellt, wo sich etwas ändert */
   heatPlan = () => {
-    const time = new Date().toTimeString().slice(0, 8);
+    const span = (x: { start: string; ende: string }): Span => [states[x.start]?.state ?? "06:00:00", states[x.ende]?.state ?? "22:00:00"];
     const old = states["sensor.jotunland_heizplan"].attributes.plan as Record<string, PlanEntry>;
     const plan: Record<string, PlanEntry> = {};
     for (const c of Object.keys(states).filter((k) => k.startsWith("climate."))) {
       const mode = modeOf(states, c);
       if (mode === MANUAL) continue;
       const own = mode === OWN, ids = own ? planIdsOf(c) : HOUSE_IDS;
-      const v = states[ids.start]?.state ?? "06:00:00", b = states[ids.ende]?.state ?? "22:00:00";
-      const inside = v < b ? v <= time && time < b : time >= v || time < b;
-      const komfort = inside && states["input_boolean.jotunland_abwesend"].state === "off";
+      const we = own ? weekendIdsOf(c) : HOUSE_WEEKEND;
+      const at = heatingAt(new Date(), span(ids), states[we.an]?.state === "on" ? span(we) : undefined);
+      const [v, b] = at.span, komfort = at.komfort && states["input_boolean.jotunland_abwesend"].state === "off";
       const warm = num(ids.komfort), soll = komfort ? warm : num(ids.absenkung);
       plan[c] = { soll, komfort, eigen: own, zeit: `${v.slice(0, 5)}–${b.slice(0, 5)}`, warm, seit: old[c]?.soll === soll ? old[c].seit : Date.now() / 1000 };
       if (old[c] && old[c].soll !== soll && states[c].state !== "off") set(c, undefined, { temperature: soll });
@@ -383,10 +386,11 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
           return [{ flow_id: "demo", handler: "kiwigrid", context: { source: "zeroconf", title_placeholders: { name: "gridBox" } } }] as T;
         case "input_number/create":
         case "input_select/create":
+        case "input_boolean/create":
         case "input_datetime/create": {
           const domain = type.split("/")[0], { id: _id, name: object, ...attrs } = rest;
           const id = `${domain}.${String(object)}`;
-          states[id] = e(id, domain === "input_number" ? Number(rest.min) : domain === "input_select" ? (rest.options as string[])[0] : "00:00:00", { ...attrs, friendly_name: object });
+          states[id] = e(id, domain === "input_number" ? Number(rest.min) : domain === "input_select" ? (rest.options as string[])[0] : domain === "input_boolean" ? "off" : "00:00:00", { ...attrs, friendly_name: object });
           reg.entities.push({ entity_id: id, device_id: null, platform: domain, area_id: null });
           window.setTimeout(push, 60);
           return { id: object } as T;

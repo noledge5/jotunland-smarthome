@@ -104,4 +104,6 @@ export const HELPER_DEFAULTS: Record<string, number | string> = {
   "input_number.jotunland_batterie_vorrang": 90,
   "input_datetime.jotunland_heizen_start": "06:00:00",
   "input_datetime.jotunland_heizen_ende": "22:00:00",
+  "input_datetime.jotunland_wochenende_start": "08:00:00",
+  "input_datetime.jotunland_wochenende_ende": "23:00:00",
 };

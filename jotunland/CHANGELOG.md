@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+Eigene Heizzeiten am Wochenende (Paket-Version 11 – nach dem Update einmal Einrichtung → „Aktualisieren“,
+sonst fehlt der Schalter)
+
+- **„Am Wochenende andere Zeiten“** im Heizprogramm: Samstag und Sonntag bekommen eigene Zeiten, umschalten mit
+  „Mo – Fr“ und „Sa + So“. Aus, bis du es einschaltest; vorbelegt ist 08:00 bis 23:00 Uhr
+- Dasselbe je Heizkörper mit eigenem Heizplan. Ohne diesen Schalter gelten seine Zeiten weiter an allen Tagen
+- Eine Heizzeit gehört zu dem Tag, an dem sie beginnt: Geht sie am Freitag bis 1 Uhr, läuft sie auch am
+  Samstagmorgen bis 1 Uhr zu Ende
+
 ## 1.4.0
 Taster und Fernbedienungen (Paket-Version bleibt 10 – keine Neuinstallation nötig)
 

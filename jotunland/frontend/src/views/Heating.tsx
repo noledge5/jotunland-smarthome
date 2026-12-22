@@ -3,7 +3,7 @@ import { useHass } from "../ha/HassContext";
 import { useStates } from "../ha/store";
 import { Card, Empty, Guard } from "../components/ui";
 import { HelperControl, RoomCard } from "../components/controls";
-import { DayBand } from "../components/DayBand";
+import { HeatingTimes } from "../components/DayBand";
 import { AcThorCard, PelletCard } from "../components/systems";
 import { StatusLine } from "../components/feedback";
 import { openRoom } from "../components/sheets";
@@ -45,7 +45,7 @@ export function Heating() {
           <Guard name="Heizprogramm">
             <Card title="Heizprogramm" icon={CalendarClock} tone="heat">
               <StatusLine name="Jotunland Heizung" />
-              <div className="helpers">{helpers.filter((id) => !/warmwasser/.test(id)).map((id) => <HelperControl key={id} id={id} tone="heat" />)}<DayBand />{helpers.filter((id) => /warmwasser/.test(id)).map((id) => <HelperControl key={id} id={id} tone="heat" />)}</div>
+              <div className="helpers">{helpers.filter((id) => !/warmwasser/.test(id)).map((id) => <HelperControl key={id} id={id} tone="heat" />)}<HeatingTimes />{helpers.filter((id) => /warmwasser/.test(id)).map((id) => <HelperControl key={id} id={id} tone="heat" />)}</div>
               {special.length > 0 && (
                 <div className="field">
                   <span>Mit eigenem Heizplan</span>

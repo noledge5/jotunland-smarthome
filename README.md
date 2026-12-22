@@ -6,7 +6,7 @@ Sie ist fürs Handy und den Desktop gebaut und zeigt alle Geräte an einem Ort:
 | Bereich | Was du siehst & steuerst |
 |---|---|
 | **Haus** | Hinweise (offene Fenster, leere Batterien, Störungen), das Haus mit laufenden Energieflüssen, Messwerte, Räume, letzte Entscheidungen der Regelungen, Schnellaktionen, Abwesend-Schalter |
-| **Heizung** | Jedes Heizkörperthermostat mit ± Solltemperatur, Modus, Fenster-offen-Hinweis und Batteriewarnung; Fröling-Kessel mit Pufferspeicher; Heizprogramm (Komfort-/Absenkzeiten) fürs Haus oder je Heizkörper; Heizen nach dem Raumfühler |
+| **Heizung** | Jedes Heizkörperthermostat mit ± Solltemperatur, Modus, Fenster-offen-Hinweis und Batteriewarnung; Fröling-Kessel mit Pufferspeicher; Heizprogramm (Komfort-/Absenkzeiten) fürs Haus oder je Heizkörper, auf Wunsch am Wochenende anders; Heizen nach dem Raumfühler |
 | **Energie** | Energiefluss live, Verlauf nach Tag/Woche/Monat mit Autarkie und Ladestand, Batterie, Wallbox mit Lademodus (Aus / Sofort / PV-Überschuss / Min + PV), AC THOR / Warmwasser |
 | **Geräte** | Alle Zigbee- und sonstigen Geräte nach Raum gruppiert: Licht (mit Dimmer), Steckdosen, Rollläden, Sensoren. Antippen öffnet Bedienung, Verlauf und Umbenennen. „Neues Gerät“ koppelt Zigbee-Geräte und vergibt Name und Raum |
 | **Verlauf** | Wann AC THOR und Wallbox gelaufen sind (Zeitstrahl, Dauer, kWh) und was wann passiert ist: Automationen, Entscheidungen der Regelungen, Eingriffe von Hand |

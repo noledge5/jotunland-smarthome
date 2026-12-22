@@ -12,7 +12,7 @@
 
 **Rückmeldung** – das Gerät selbst zeigt, dass es einen Befehl umsetzt (die Leistung steigt, das Laden beginnt, der Sollwert steht im Thermostat). Dass eine Stellschraube gespeichert ist, ist noch keine Rückmeldung.
 
-**Heizplan** – was für einen Heizkörper gilt: Komforttemperatur in der Heizzeit, sonst Absenktemperatur. Arten: „Wie das Haus“, „Eigene Werte“, „Nur von Hand“.
+**Heizplan** – was für einen Heizkörper gilt: Komforttemperatur in der Heizzeit, sonst Absenktemperatur. Arten: „Wie das Haus“, „Eigene Werte“, „Nur von Hand“. Samstag und Sonntag können eigene Heizzeiten haben.
 
 **Raumfühler** – ein Thermometer im Raum, nach dem ein Heizkörperthermostat regelt, statt nach seinem eingebauten Fühler am Heizkörper.
 

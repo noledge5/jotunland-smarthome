@@ -1,4 +1,4 @@
-# jotunland-package-version: 10
+# jotunland-package-version: 11
 # =============================================================================
 #  Jotunland – Home-Assistant-Paket
 #  Helfer, Automationen und Skripte für PV-Überschussladen, Heizzeiten,
@@ -44,6 +44,9 @@ input_boolean:
   jotunland_sommerbetrieb:
     name: Sommerbetrieb (Pellets aus)
     icon: mdi:weather-sunny
+  jotunland_wochenende:
+    name: Am Wochenende andere Heizzeiten
+    icon: mdi:calendar-weekend
 
 input_select:
   jotunland_wallbox_modus:
@@ -114,6 +117,15 @@ input_datetime:
     name: Absenken ab
     has_date: false
     has_time: true
+  # Samstag und Sonntag, nur wenn input_boolean.jotunland_wochenende an ist
+  jotunland_wochenende_start:
+    name: Heizen ab (Wochenende)
+    has_date: false
+    has_time: true
+  jotunland_wochenende_ende:
+    name: Absenken ab (Wochenende)
+    has_date: false
+    has_time: true
 
 # ------------------------------------------------------------- Messwerte ----
 
@@ -169,7 +181,11 @@ template:
       # Eigene Werte je Heizkörper legt die Oberfläche bei Bedarf als Helfer an:
       #   input_select.jotunland_raum_heizplan_<thermostat>   Wie das Haus / Eigene Werte / Nur von Hand
       #   input_number.jotunland_raum_komfort_<…>, …_absenkung_<…>, input_datetime.jotunland_raum_heizen_start_<…>, …_ende_<…>
-      # Fehlt einer davon, gilt der Wert fürs ganze Haus. „Nur von Hand“ kommt hier nicht vor.
+      #   input_boolean.jotunland_raum_wochenende_<…>, input_datetime.jotunland_raum_wochenende_start_<…>, …_ende_<…>
+      # Fehlt einer der ersten fünf, gilt der Wert fürs ganze Haus. Eigene Zeiten gelten an allen Tagen,
+      # solange für diesen Heizkörper keine Wochenendzeiten eingeschaltet sind.
+      # Eine Heizzeit gehört zu dem Tag, an dem sie beginnt: Freitag bis 1 Uhr läuft auch am Samstag bis 1 Uhr.
+      # „Nur von Hand“ kommt hier nicht vor.
       # Wegen now() rechnet HA zu jeder vollen Minute neu.
       - name: Jotunland Heizplan
         unique_id: jotunland_heizplan
@@ -186,6 +202,10 @@ template:
             {%- set a0 = states('input_number.jotunland_eco_temperatur') | float(18) -%}
             {%- set v0 = states('input_datetime.jotunland_heizen_start') -%}
             {%- set b0 = states('input_datetime.jotunland_heizen_ende') -%}
+            {%- set w0 = is_state('input_boolean.jotunland_wochenende', 'on') -%}
+            {%- set wv0 = states('input_datetime.jotunland_wochenende_start') -%}
+            {%- set wb0 = states('input_datetime.jotunland_wochenende_ende') -%}
+            {%- set tag = now().weekday() -%}
             {%- for c in states.climate -%}
               {%- set o = c.object_id -%}
               {%- set art = states('input_select.jotunland_raum_heizplan_' ~ o) -%}
@@ -197,13 +217,21 @@ template:
                 {%- set v = v if ':' in v else v0 -%}
                 {%- set b = states('input_datetime.jotunland_raum_heizen_ende_' ~ o) if eigen else b0 -%}
                 {%- set b = b if ':' in b else b0 -%}
+                {%- set w = is_state('input_boolean.jotunland_raum_wochenende_' ~ o, 'on') if eigen else w0 -%}
+                {%- set wv = states('input_datetime.jotunland_raum_wochenende_start_' ~ o) if eigen else wv0 -%}
+                {%- set wb = states('input_datetime.jotunland_raum_wochenende_ende_' ~ o) if eigen else wb0 -%}
+                {%- set w = w and ':' in wv and ':' in wb -%}
+                {%- set heute = [wv, wb] if w and tag in [5, 6] else [v, b] -%}
+                {%- set gestern = [wv, wb] if w and tag in [6, 0] else [v, b] -%}
                 {#- Ende vor Beginn heißt: über Mitternacht. Beides gleich: den ganzen Tag -#}
-                {%- set warm = (v <= jetzt and jetzt < b) if v < b else (jetzt >= v or jetzt < b) -%}
+                {%- set rest = gestern[0] > gestern[1] and jetzt < gestern[1] -%}
+                {%- set warm = rest or heute[0] == heute[1] or (heute[0] <= jetzt and (jetzt < heute[1] or heute[0] > heute[1])) -%}
+                {%- set z = gestern if rest else heute -%}
                 {%- set komfort = warm and not weg -%}
                 {%- set soll = k if komfort else a -%}
                 {%- set vorher = alt.get(c.entity_id, {}) -%}
                 {%- set seit = vorher.seit if vorher.soll is defined and vorher.soll == soll and vorher.seit is defined else now().timestamp() | int -%}
-                {%- set ns.p = dict(ns.p, **{c.entity_id: {'soll': soll, 'komfort': komfort, 'eigen': eigen, 'zeit': v[:5] ~ '–' ~ b[:5], 'warm': k, 'seit': seit}}) -%}
+                {%- set ns.p = dict(ns.p, **{c.entity_id: {'soll': soll, 'komfort': komfort, 'eigen': eigen, 'zeit': z[0][:5] ~ '–' ~ z[1][:5], 'warm': k, 'seit': seit}}) -%}
               {%- endif -%}
             {%- endfor -%}
             {{ ns.p }}
@@ -214,8 +242,14 @@ template:
         state: >
           {% set v = states('input_datetime.jotunland_heizen_start') %}
           {% set b = states('input_datetime.jotunland_heizen_ende') %}
+          {% set wv = states('input_datetime.jotunland_wochenende_start') %}
+          {% set wb = states('input_datetime.jotunland_wochenende_ende') %}
+          {% set w = is_state('input_boolean.jotunland_wochenende', 'on') and ':' in wv and ':' in wb %}
+          {% set tag = now().weekday() %}
+          {% set heute = [wv, wb] if w and tag in [5, 6] else [v, b] %}
+          {% set gestern = [wv, wb] if w and tag in [6, 0] else [v, b] %}
           {% set jetzt = now().strftime('%H:%M:%S') %}
-          {{ (v <= jetzt and jetzt < b) if v < b else (jetzt >= v or jetzt < b) }}
+          {{ (gestern[0] > gestern[1] and jetzt < gestern[1]) or heute[0] == heute[1] or (heute[0] <= jetzt and (jetzt < heute[1] or heute[0] > heute[1])) }}
 
 # ------------------------------------------------------ Adapter-Skripte ----
 # Die einzigen Stellen, die Geräte direkt ansprechen. Hat deine Wallbox eine

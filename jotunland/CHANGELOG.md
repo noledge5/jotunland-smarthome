@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+Heizen nach dem Raumthermometer (Paket-Version bleibt 9 – keine Neuinstallation nötig)
+
+- **„Nach Raumfühler heizen“** im Raumblatt, für Thermostate, die einen externen Fühler annehmen (z. B.
+  SONOFF TRVZB an Zigbee2MQTT): Das Thermostat regelt nach dem Raumthermometer im selben Raum statt
+  nach seinem Fühler direkt am Heizkörper. Aus, bis du es einschaltest
+- Der Raumwert geht bei jeder Änderung und alle 30 Minuten an das Thermostat. Meldet der Raumfühler
+  länger nichts, misst das Thermostat wieder selbst, und umgekehrt. Beides steht als Entscheidung im Verlauf
+- Hinweis auf der Startseite, wenn der Raumfühler fehlt oder die Übertragung angehalten wurde
+- Beim Anlernen eines Thermostats oder Raumthermometers wird die Verbindung gleich angeboten
+
 ## 1.1.0
 Geräte anlernen und Automationen bauen (Paket-Version bleibt 9 – keine Neuinstallation nötig)
 

@@ -12,6 +12,8 @@
 
 **Rückmeldung** – das Gerät selbst zeigt, dass es einen Befehl umsetzt (die Leistung steigt, das Laden beginnt, der Sollwert steht im Thermostat). Dass eine Stellschraube gespeichert ist, ist noch keine Rückmeldung.
 
+**Raumfühler** – ein Thermometer im Raum, nach dem ein Heizkörperthermostat regelt, statt nach seinem eingebauten Fühler am Heizkörper.
+
 **Anlernen** – ein neues Gerät ins Haus aufnehmen (Zigbee koppeln oder ein entdecktes Gerät einrichten). Nur beim Anlernen bekommt ein Gerät seinen sauberen Namen samt ID; danach ändert ein Umbenennen nur noch den Namen, weil Regelungen und Auswertungen sich auf die ID beziehen.
 
 **Meldung** – eine Nachricht von Jotunland an die Menschen im Haus: immer in Home Assistant und auf jedes Handy mit der Home-Assistant-App, nie nur auf eines.

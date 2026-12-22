@@ -9,6 +9,7 @@ import { useEntityById, useStates } from "../ha/store";
 import { fmtNum, fmtState, fmtTarget, fmtTargetShort, fmtTemp, name, unavailable } from "../format";
 import { openEntity } from "./sheets";
 import { Badge, haptic, Segments, Slider, Toggle } from "./ui";
+import { RoomSensor } from "./RoomSensor";
 import { Fb, LinkBadge, useConfirm, WAIT } from "./feedback";
 
 /** Auf die Schrittweite runden – ohne Gleitkomma-Rest (20.200000000000003 → 20.2) */
@@ -158,6 +159,7 @@ export function ThermostatPanel({ id, windowId }: { id: string; windowId?: strin
       </div>
       {t.modes.length > 1 && <Segments label="Modus" value={t.mode} options={t.modes} disabled={t.dead} onChange={t.setMode} />}
       <Fb fb={t.fb} blocked={t.blocked} entity={id} />
+      <RoomSensor key={id} climate={id} />
     </div>
   );
 }

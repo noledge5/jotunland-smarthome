@@ -33,6 +33,9 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     src/zigbee.ts               Anlernen über Zigbee2MQTT (MQTT-Integration von HA), Name, Raum und IDs
     src/views/Builder, NewDevice; components/steps   Seiten dazu; gespeichert wird über den Add-on-Server
                                 (/jotunland/automation/<id> → automations.yaml, ID-Präfix jotunland_eigen_)
+    src/roomSensor.ts, components/RoomSensor   Raumfühler für TRVZB: je Thermostat eine Automation
+                                (jotunland_raumfuehler_<device_id>). Zigbee2MQTT nennt die Auswahl je nach Version
+                                internal/external oder local_/remote_temperature – immer über `options` wählen
     src/tests/                  Unit-Tests (vitest)
     src/haPackage.ts            füllt Platzhalter im Paket mit den erkannten entity_ids
   homeassistant/packages/jotunland.yaml   Vorlage mit Platzhaltern sensor.anpassen_… –
@@ -79,6 +82,9 @@ Zugangsdaten stehen in `.env.local` (Vorlage `.env.example`), nie im Code.
    Regelungen genauso machen, damit `entscheidungen` und die Seite **Verlauf** sie als
    „Entscheidung“ zeigen (Meldung kurz und mit Grund, z. B. „Hand: Sollwert 3000 W“ oder
    „Speicher voll (Messwert 60 °C) → 0 W“). Recorder hebt 90 Tage auf (`jotunland/haus/messdaten.yaml`).
+
+Rechenwerte in `variables:` runden: Sehr kleine Zahlen (`2.7e-07`) gibt HA als Text weiter, ein Vergleich
+bricht dann ab – nur im Protokoll sichtbar.
 
 Wichtig: `check_config` von Home Assistant meldet fehlerhafte Automationen und Template-Sensoren
 **nicht** – deshalb immer `validate` vorher und das Systemprotokoll nachher (macht `deploy` selbst).

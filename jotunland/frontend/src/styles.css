@@ -399,6 +399,9 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .thermo-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
 .thermo-now > div:first-child b { font-size: 46px; }
 .panel { display: grid; gap: 14px; }
+.room-sensor { display: grid; gap: 8px; }
+.room-sensor:not(:first-child) { padding-top: 8px; border-top: 1px solid var(--line); }
+.helper-text { display: grid; gap: 2px; min-width: 0; line-height: 1.35; }
 .pellet { display: flex; justify-content: space-between; align-items: center; gap: 18px; }
 .tank { position: relative; width: 60px; height: 92px; border-radius: 18px; background: var(--water-soft); overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 9px 0; flex-shrink: 0; }
 .tank-fill { position: absolute; inset: 0; background: linear-gradient(var(--heat), var(--heat-soft)); opacity: 0.55; transform-origin: top; transition: transform 0.6s var(--ease); }

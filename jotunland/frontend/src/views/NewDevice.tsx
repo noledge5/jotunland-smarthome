@@ -9,6 +9,7 @@ import { startDraft } from "../drafts";
 import { cleanName, ieeeOf, JOIN_SECONDS, useAdopt, useZigbee, type Joined, type Zigbee } from "../zigbee";
 import { store } from "../ha/store";
 import { EntityTile } from "../components/controls";
+import { RoomSensor } from "../components/RoomSensor";
 import { WEAK_LINK } from "../components/feedback";
 import { Card, Empty, Segments, Skeleton } from "../components/ui";
 
@@ -306,13 +307,17 @@ function ideas(s: DeviceSuggestion, room: DeviceSuggestion[]): Idea[] {
 
 function DoneStep({ s, all, notes, onAgain }: { s: DeviceSuggestion; all: DeviceSuggestion[]; notes: string[]; onAgain: () => void }) {
   const tiles = s.entities.filter((e) => !e.meta?.hidden && ["light", "switch", "cover", "climate", "fan", "lock", "binary_sensor", "sensor"].includes(e.domain)).slice(0, 6);
-  const list = ideas(s, all.filter((x) => x.device.area_id && x.device.area_id === s.device.area_id));
+  const room = all.filter((x) => x.device.area_id && x.device.area_id === s.device.area_id);
+  const list = ideas(s, room);
+  // Raumthermometer oder Thermostat dazugekommen: gleich anbieten, beide zu verbinden
+  const trvs = (s.kind === "thermostat" ? [s] : s.kind === "climate_sensor" ? room : []).flatMap((x) => x.entities.filter((e) => e.domain === "climate"));
   return (
     <>
       <Card title={`${s.currentName} ist dabei`} icon={Check} tone="battery" sub={s.areaName ?? "Ohne Raum"}>
         {tiles.length > 0 ? <div className="tiles inset">{tiles.map((t) => <EntityTile key={t.id} id={t.id} />)}</div> : <p className="muted">Werte kommen, sobald sich das Gerät das erste Mal meldet.</p>}
         <Signal device={s.device} />
         {s.kind === "thermostat" && <p className="hint">Die Heizzeiten gelten ab sofort auch für dieses Thermostat.</p>}
+        {trvs.map((t) => <RoomSensor key={t.id} climate={t.id} />)}
         {(s.kind === "plug" || s.kind === "switch" || s.kind === "light") && ieeeOf(s.device) && <p className="hint"><Router size={14} /> Geräte mit festem Stromanschluss verstärken nebenbei das Zigbee-Netz.</p>}
         {notes.map((n) => <p key={n} className="note">{n}</p>)}
       </Card>

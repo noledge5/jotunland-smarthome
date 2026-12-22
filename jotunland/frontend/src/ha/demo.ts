@@ -49,7 +49,7 @@ const DEVICES: (DeviceInfo & { platform: string; entities: string[] })[] = [
   { id: "d_goe", name: "go-eCharger 204512", manufacturer: "go-e", model: "Gemini flex 11kW", area_id: null, platform: "goecharger_api2", entities: ["sensor.wallbox_status", "sensor.wallbox_leistung", "sensor.wallbox_geladen_session", "switch.wallbox_laden", "number.wallbox_ladestrom_ampere"] },
   { id: "d_thor", name: "AC THOR 9s", manufacturer: "my-PV", model: "AC•THOR 9s", area_id: "technik", platform: "mypv", entities: ["sensor.ac_thor_leistung", "sensor.ac_thor_temperatur", "input_boolean.ac_thor_manual_override", "input_boolean.ac_thor_surplus_enabled", "input_number.ac_thor_manual_setpoint_w", "input_number.ac_thor_max_temp_messwert", "input_number.ac_thor_battery_min_soc", "binary_sensor.ac_thor_speicher_voll"] },
   { id: "d_froeling", name: "Fröling P4", manufacturer: "Fröling", model: "Lambdatronic P 3200", area_id: "technik", platform: "froeling_connect", entities: ["sensor.froeling_kesselzustand", "sensor.froeling_kesseltemperatur", "sensor.froeling_puffer_oben", "sensor.froeling_puffer_unten", "sensor.aussentemperatur", "sensor.froeling_pelletvorrat", "binary_sensor.froeling_stoerung"] },
-  { id: "d_trv1", name: "0x00158d0004a1b2c3", manufacturer: "_TZE200_ckud7u2l", model: "TS0601", area_id: "wohnzimmer", platform: "zha", entities: ["climate.wohnzimmer"] },
+  { id: "d_trv1", name: "0x00158d0004a1b2c3", manufacturer: "_TZE200_ckud7u2l", model: "TS0601", area_id: "wohnzimmer", platform: "mqtt", entities: ["climate.wohnzimmer", "number.wohnzimmer_external_temperature_input", "select.wohnzimmer_temperature_sensor_select"] },
   { id: "d_trv2", name: "Thermostat Küche", manufacturer: "Bosch", model: "BTH-RA", area_id: "kueche", platform: "zha", entities: ["climate.kueche"] },
   { id: "d_trv3", name: "TS0601_thermostat", manufacturer: "_TZE200_hue3yfsn", model: "TS0601", area_id: null, platform: "zha", entities: ["climate.schlafzimmer"] },
   { id: "d_trv4", name: "Thermostat Bad", manufacturer: "Danfoss", model: "eTRV0100", area_id: "bad", platform: "zha", entities: ["climate.bad"] },
@@ -74,7 +74,7 @@ export interface DemoRegistry {
 function initialRegistry(): DemoRegistry {
   return {
     devices: DEVICES.map(({ platform: _p, entities: _e, ...d }) => ({ ...d })),
-    entities: DEVICES.flatMap((d) => d.entities.map((entity_id) => ({ entity_id, device_id: d.id, platform: d.platform, area_id: null }))),
+    entities: DEVICES.flatMap((d) => d.entities.map((entity_id) => ({ entity_id, device_id: d.id, platform: d.platform, area_id: null, ...(/external_temp|sensor_select/.test(entity_id) ? { entity_category: "config" } : {}) }))),
   };
 }
 
@@ -113,6 +113,8 @@ function initialStates(): HassEntities {
     e("binary_sensor.froeling_stoerung", "off", { friendly_name: "Kessel Störung", device_class: "problem" }),
 
     thermostat("wohnzimmer", "Wohnzimmer", 21.2, 21.5),
+    e("number.wohnzimmer_external_temperature_input", 0, { friendly_name: "Externe Temperatur", min: 0, max: 99.9, step: 0.1, unit_of_measurement: "°C" }),
+    e("select.wohnzimmer_temperature_sensor_select", "local_temperature", { friendly_name: "Temperaturfühler", options: ["local_temperature", "remote_temperature", "remote_source_offline"] }),
     thermostat("kueche", "Küche", 20.1, 20),
     thermostat("schlafzimmer", "Schlafzimmer", 18.4, 18),
     thermostat("bad", "Bad", 21.8, 23),
@@ -400,7 +402,15 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
           });
         }
         else if (service === "turn_off") set(id, "off");
-        else if (service === "trigger") set(id, undefined, { last_triggered: now() });
+        else if (service === "trigger") {
+          set(id, undefined, { last_triggered: now() });
+          // Raumfühler: die echte Automation überträgt den Wert und stellt das Thermostat um
+          if (String(cur.attributes.id).startsWith("jotunland_raumfuehler_")) window.setTimeout(() => {
+            set("number.wohnzimmer_external_temperature_input", states["sensor.wohnzimmer_temperatur"].state);
+            set("select.wohnzimmer_temperature_sensor_select", "remote_temperature");
+            push();
+          }, 1500);
+        }
         else if (service === "set_temperature" || service === "set_hvac_mode") {
           // Zigbee-Thermostate melden sich erst nach ein paar Sekunden zurück
           window.setTimeout(() => {

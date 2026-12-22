@@ -1,11 +1,12 @@
+import { RoomPlan } from "./RoomPlan";
 import { useEffect, useMemo, useState } from "react";
-import { BatteryMedium, Car, Droplets, Flame, LightbulbOff, Pencil, Thermometer } from "lucide-react";
+import { BatteryMedium, Car, Droplets, Flame, Pencil, Thermometer } from "lucide-react";
 import { useEntity, useHass } from "../ha/HassContext";
 import { store, useEntityById } from "../ha/store";
 import { fmtNum, fmtPower, fmtState, fmtTemp, isNumeric, name, relTime, unavailable } from "../format";
 import { useSamples } from "../history";
 import { Empty, Guard, Segments, Sheet, Skeleton } from "./ui";
-import { DevicePanel, EntityTile, iconFor, ThermostatPanel, useLightsOn } from "./controls";
+import { DevicePanel, EntityTile, iconFor, LightsOff, ThermostatPanel } from "./controls";
 import { LinkBadge, useMinute } from "./feedback";
 import { clockTicks, Legend, StateStrip, TimeChart, type Series } from "./charts";
 import { closeSheet, sheetStore, type SystemId } from "./sheets";
@@ -224,6 +225,7 @@ function EntitySheet({ id }: { id: string }) {
         </div>
       )}
       {climate ? <ThermostatPanel id={id} windowId={rooms.find((r) => r.climate === id)?.window} /> : <DevicePanel id={id} />}
+      {climate && <RoomPlan key={id} climate={id} />}
       {climate ? <ClimateHistory id={id} /> : <EntityHistory id={id} />}
       {edit ? (
         <RenameForm id={id} onDone={() => setEdit(false)} />
@@ -240,24 +242,22 @@ function EntitySheet({ id }: { id: string }) {
 const ROOM_DOMAINS = ["light", "cover", "switch", "fan", "media_player", "lock"];
 
 function RoomSheet({ climate }: { climate: string }) {
-  const { rooms, infos, meta, callService } = useHass();
+  const { rooms, infos, meta } = useHass();
   const room = rooms.find((r) => r.climate === climate);
   const area = meta[climate]?.area_id;
   const inArea = useMemo(() => (area ? infos.filter((i) => i.meta?.area_id === area && !i.meta.hidden && i.id !== climate) : []), [infos, area, climate]);
   const devices = inArea.filter((i) => ROOM_DOMAINS.includes(i.domain)).sort((a, b) => ROOM_DOMAINS.indexOf(a.domain) - ROOM_DOMAINS.indexOf(b.domain) || a.name.localeCompare(b.name, "de"));
   const sensors = inArea.filter((i) => (i.domain === "sensor" && ["temperature", "humidity", "carbon_dioxide"].includes(i.deviceClass)) || (i.domain === "binary_sensor" && ["window", "door", "opening", "motion", "occupancy", "moisture", "smoke"].includes(i.deviceClass)));
-  const lights = useLightsOn(devices.map((d) => d.id));
   return (
     <Sheet title={room?.name ?? name(store.states[climate], "Raum")} icon={Thermometer} tone="heat" onClose={closeSheet}>
       <ThermostatPanel id={climate} windowId={room?.window} />
+      <RoomPlan key={climate} climate={climate} />
       <ClimateHistory id={climate} />
       {devices.length > 0 && (
         <section className="sheet-section">
           <div className="section-head">
             <h3>Geräte im Raum</h3>
-            {lights.length > 0 && (
-              <button type="button" className="btn small" onClick={() => callService("light", "turn_off", { entity_id: lights }).catch(() => undefined)}><LightbulbOff size={14} /> Licht aus</button>
-            )}
+            <LightsOff ids={devices.map((d) => d.id)} />
           </div>
           <div className="tiles">{devices.map((d) => <EntityTile key={d.id} id={d.id} />)}</div>
         </section>

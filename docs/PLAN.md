@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 22.12.2026 · Add-on 1.2.0 · Paket-Version 9
+Stand: 22.12.2026 · Add-on 1.3.0 · Paket-Version 10
 
 ## Stand heute
 
@@ -60,6 +60,13 @@ Entscheidungen dazu:
   allein tun.
 - Am echten Gerät prüfen: Schaltet es um (evtl. erst mit neuer Firmware)? Ist die Temperaturkorrektur
   (`local_temperature_calibration`) auf 0?
+
+## Erledigt mit 1.3.0: Heizplan je Heizkörper, neue Bedienung
+
+- Die Helfer je Heizkörper legt die Oberfläche an, das Paket liest sie über den Namen der climate-Entität.
+  Deshalb ändert „Neues Gerät“ die ID eines Thermostats mit eigenem Heizplan nicht. Wird sie in Home Assistant
+  von Hand geändert, gilt wieder der Plan fürs Haus.
+- Geplant wird mit einem Zeitfenster pro Tag, gleich für alle Wochentage. Offen: Wochenende getrennt.
 
 ## Merkzettel
 

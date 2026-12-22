@@ -1,7 +1,7 @@
-import { Component, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { Component, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
-import { TriangleAlert, X } from "lucide-react";
+import { Hand, TriangleAlert, X } from "lucide-react";
 import { createStore } from "../ha/store";
 
 export type Tone = "sun" | "heat" | "water" | "car" | "battery" | "grid" | "house";
@@ -73,6 +73,56 @@ export function Stat({ label, value, sub, big }: { label: string; value: ReactNo
   );
 }
 
+/** merkt sich beim Einsetzen die Richtung – so bewegen sich nur Ziffern, die neu sind */
+function RollChar({ ch, dir }: { ch: string; dir: number }) {
+  const [d] = useState(dir);
+  return <span className={d ? "roll" : undefined} style={d ? ({ ["--d" as string]: d } as CSSProperties) : undefined}>{ch}</span>;
+}
+const figure = (t: string) => parseFloat(t.replace(/\./g, "").replace(",", ".")) || 0;
+
+/** Messwert, dessen Ziffern beim Ändern einrollen: nach oben, wenn er steigt, sonst nach unten */
+export function Roll({ text }: { text: string }) {
+  const [s, setS] = useState({ text, dir: 0 });
+  if (s.text !== text) setS({ text, dir: figure(text) >= figure(s.text) ? 1 : -1 });
+  return (
+    <>
+      <span className="sr-only">{text}</span>
+      <span className="rolls" aria-hidden="true">{[...text].map((ch, i) => <RollChar key={`${text.length - i}${ch}`} ch={ch} dir={s.dir} />)}</span>
+    </>
+  );
+}
+
+const tipStore = createStore<Record<string, boolean>>({});
+const tipKey = (id: string) => `jotunland.tipp.${id}`;
+/** Der Tipp hat gewirkt und kommt auf diesem Gerät nicht wieder */
+export function tipDone(id: string) {
+  if (tipStore.get()[id]) return;
+  tipStore.set((t) => ({ ...t, [id]: true }));
+  try {
+    localStorage.setItem(tipKey(id), "1");
+  } catch {
+    /* egal */
+  }
+}
+/** Kurzer Hinweis auf eine Geste, bis sie einmal benutzt wurde */
+export function Tip({ id, children }: { id: string; children: ReactNode }) {
+  const gone = tipStore.use()[id];
+  const [seen] = useState(() => {
+    try {
+      return localStorage.getItem(tipKey(id)) === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (gone || seen) return null;
+  return (
+    <p className="gesture">
+      <Hand size={16} /> <span>{children}</span>
+      <button type="button" className="icon-btn" aria-label="Tipp ausblenden" onClick={() => tipDone(id)}><X size={14} /></button>
+    </p>
+  );
+}
+
 /** Segmentierte Auswahl. `scroll`: viele Einträge laufen seitlich, statt umzubrechen. */
 export function Segments({ options, value, onChange, disabled, label, scroll }: {
   options: { value: string; label: ReactNode }[];
@@ -88,6 +138,26 @@ export function Segments({ options, value, onChange, disabled, label, scroll }: 
     const box = ref.current, el = box?.querySelector<HTMLElement>("[aria-checked=true]");
     if (scroll && box && el) box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, behavior: "smooth" });
   }, [value, scroll]);
+  // Die helle Fläche gleitet zur neuen Auswahl. Gemessen, weil lange Wörter ihre Spalte breiter machen
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box || scroll) return;
+    const place = () => {
+      const el = box.querySelector<HTMLElement>("[aria-checked=true]");
+      box.classList.toggle("placed", !!el?.offsetWidth);
+      if (!el) return;
+      box.style.setProperty("--l", `${el.offsetLeft}px`);
+      box.style.setProperty("--w", `${el.offsetWidth}px`);
+    };
+    place();
+    const frame = requestAnimationFrame(() => box.classList.add("glides"));
+    const o = new ResizeObserver(place);
+    o.observe(box);
+    return () => {
+      cancelAnimationFrame(frame);
+      o.disconnect();
+    };
+  }, [value, scroll, options.length]);
   const onKey = (e: KeyboardEvent) => {
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!step || disabled) return;
@@ -101,6 +171,7 @@ export function Segments({ options, value, onChange, disabled, label, scroll }: 
   const current = options.some((o) => o.value === value) ? value : options[0]?.value;
   return (
     <div ref={ref} className={`segments ${scroll ? "scroll scroll-x" : ""}`} role="radiogroup" aria-label={label} onKeyDown={onKey} style={{ ["--n" as string]: options.length } as CSSProperties}>
+      {!scroll && <i className="segment-glide" aria-hidden="true" />}
       {options.map((o) => (
         <button
           key={o.value}
@@ -277,7 +348,8 @@ export const Skeleton = ({ h = 120, className = "" }: { h?: number; className?: 
 
 /* ------------------------------------------------------------- Dialoge ---- */
 
-let openSheets = 0;
+/** offene Blätter, das oberste zuletzt */
+const openSheets: object[] = [];
 
 /** Blatt von unten (Handy) bzw. Dialog in der Mitte (Desktop). Wischen nach unten, Esc oder Hintergrund schließt. */
 export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer, size }: {
@@ -293,18 +365,34 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer,
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; t: number } | null>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const backdrop = useRef<HTMLDivElement>(null);
+  const done = useRef(onClose);
+  done.current = onClose;
+  // Erst hinausgleiten, dann wirklich schließen
+  const leaving = useRef(false);
+  const close = useRef(() => {
+    if (leaving.current) return;
+    leaving.current = true;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return done.current();
+    box.current!.style.transform = "";
+    backdrop.current!.classList.add("leaving");
+    window.setTimeout(() => done.current(), 170);
+  });
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const app = document.getElementById("root")!;
-    openSheets++;
+    openSheets.push(leaving);
+    // Am Fenster statt am Blatt: wird das bediente Element gerade gesperrt, verliert es den Fokus
+    const esc = (e: globalThis.KeyboardEvent) => e.key === "Escape" && openSheets[openSheets.length - 1] === leaving && close.current();
+    window.addEventListener("keydown", esc);
     app.inert = true;
     document.documentElement.classList.add("sheet-open");
     box.current!.focus({ preventScroll: true });
     return () => {
-      if (--openSheets === 0) {
+      window.removeEventListener("keydown", esc);
+      openSheets.splice(openSheets.indexOf(leaving), 1);
+      if (!openSheets.length) {
         app.inert = false;
         document.documentElement.classList.remove("sheet-open");
       }
@@ -313,10 +401,7 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer,
   }, []);
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      close.current();
-    } else if (e.key === "Tab") {
+    if (e.key === "Tab") {
       // Fokus bleibt im Dialog
       const list = [...box.current!.querySelectorAll<HTMLElement>("button,a[href],input,select,textarea,[tabindex='0']")].filter((x) => !x.hasAttribute("disabled") && x.tabIndex >= 0);
       const first = list[0], last = list[list.length - 1], active = document.activeElement;
@@ -353,7 +438,7 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer,
   };
 
   return createPortal(
-    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()} onKeyDown={onKey}>
+    <div ref={backdrop} className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && close.current()} onKeyDown={onKey}>
       <div ref={box} className={`sheet ${size ?? ""}`} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} data-tone={tone}>
         <header className="sheet-head" {...grab}>
           {Icon && <span className="icon-disc"><Icon size={20} /></span>}
@@ -361,7 +446,7 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer,
             <h2 id={id}>{title}</h2>
             {sub && <p>{sub}</p>}
           </div>
-          <button type="button" className="icon-btn" aria-label="Schließen" onClick={onClose}><X size={20} /></button>
+          <button type="button" className="icon-btn" aria-label="Schließen" onClick={() => close.current()}><X size={20} /></button>
         </header>
         <div className="sheet-body">{children}</div>
         {footer && <footer className="sheet-foot">{footer}</footer>}

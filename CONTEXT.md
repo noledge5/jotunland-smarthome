@@ -12,6 +12,8 @@
 
 **Rückmeldung** – das Gerät selbst zeigt, dass es einen Befehl umsetzt (die Leistung steigt, das Laden beginnt, der Sollwert steht im Thermostat). Dass eine Stellschraube gespeichert ist, ist noch keine Rückmeldung.
 
+**Heizplan** – was für einen Heizkörper gilt: Komforttemperatur in der Heizzeit, sonst Absenktemperatur. Arten: „Wie das Haus“, „Eigene Werte“, „Nur von Hand“.
+
 **Raumfühler** – ein Thermometer im Raum, nach dem ein Heizkörperthermostat regelt, statt nach seinem eingebauten Fühler am Heizkörper.
 
 **Anlernen** – ein neues Gerät ins Haus aufnehmen (Zigbee koppeln oder ein entdecktes Gerät einrichten). Nur beim Anlernen bekommt ein Gerät seinen sauberen Namen samt ID; danach ändert ein Umbenennen nur noch den Namen, weil Regelungen und Auswertungen sich auf die ID beziehen.

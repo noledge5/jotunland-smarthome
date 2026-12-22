@@ -1,8 +1,8 @@
 import { lazy, memo, useDeferredValue, useMemo, useState } from "react";
-import { LightbulbOff, Plus, Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { useHass } from "../ha/HassContext";
-import { Empty, Segments } from "../components/ui";
-import { EntityTile, useLightsOn } from "../components/controls";
+import { Empty, Segments, Tip } from "../components/ui";
+import { EntityTile, isDimmable, LightsOff } from "../components/controls";
 import { norm } from "../format";
 import type { EntityInfo } from "../discovery";
 
@@ -12,17 +12,11 @@ const CONTROLS = ["light", "switch", "cover", "fan", "lock", "climate", "media_p
 const SENSORS = ["sensor", "binary_sensor"];
 
 const AreaGroup = memo(function AreaGroup({ title, items }: { title: string; items: EntityInfo[] }) {
-  const { callService } = useHass();
-  const lights = useLightsOn(items.map((i) => i.id));
   return (
     <section className="area-group">
       <h2 className="section-title">
         <span>{title} <span className="count">{items.length}</span></span>
-        {lights.length > 0 && (
-          <button type="button" className="btn small" onClick={() => callService("light", "turn_off", { entity_id: lights }).catch(() => undefined)}>
-            <LightbulbOff size={14} /> {lights.length === 1 ? "Licht aus" : `${lights.length} Lichter aus`}
-          </button>
-        )}
+        <LightsOff ids={items.map((i) => i.id)} />
       </h2>
       <div className="tiles">{items.map((i) => <EntityTile key={i.id} id={i.id} />)}</div>
     </section>
@@ -68,6 +62,7 @@ function DeviceList() {
         </label>
         <Segments label="Anzeigen" value={filter} onChange={setFilter} options={[{ value: "controls", label: "Bedienbar" }, { value: "sensors", label: "Sensoren" }, { value: "all", label: "Alle" }]} />
       </div>
+      {groups.some((g) => g.items.some((i) => isDimmable(i.entity) || i.entity.attributes.current_position != null)) && <Tip id="wischen">Seitlich über eine Lampe oder einen Rollladen wischen, um sie zu dimmen oder ihn zu fahren.</Tip>}
       {groups.length === 0 && <Empty icon={Search}>{q ? `Nichts zu „${q}“ gefunden.` : "Keine Geräte gefunden."}</Empty>}
       {groups.map((g) => <AreaGroup key={g.id} title={g.title} items={g.items} />)}
     </div>

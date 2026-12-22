@@ -1,11 +1,11 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { BatteryMedium, Car, ChevronRight, CircleAlert, Droplets, Home, Info, ListChecks, Plane, Sun, TriangleAlert, UtilityPole, type LucideIcon } from "lucide-react";
+import { BatteryMedium, Car, ChevronRight, CircleAlert, Droplets, Flame, Home, Info, ListChecks, LogOut, Plane, Play, Sun, TriangleAlert, UtilityPole, Zap, type LucideIcon } from "lucide-react";
 import { useAlerts, type Alert } from "../alerts";
 import { INTERNAL_SCRIPT, useSetupState } from "../setup";
 import { useEntity, useHass, useDecisions } from "../ha/HassContext";
 import { useEntityById, useShape, useStates, store } from "../ha/store";
-import { ask, Card, Guard, haptic, type Tone } from "../components/ui";
-import { EnergyHeadline, House, HouseArt, useWeather } from "../components/House";
+import { ask, Card, Guard, haptic, Roll, type Tone } from "../components/ui";
+import { EnergyHeadline, House, HouseTap, useWeather } from "../components/House";
 import { StatusLine, useConfirm, useMinute, WAIT } from "../components/feedback";
 import { batteryState, useAcThorStatus, useWallbox } from "../components/systems";
 import { openEntity, openRoom, openSystem } from "../components/sheets";
@@ -34,7 +34,7 @@ function AwayButton() {
         fb.send(!on, (s) => s[AWAY]?.state === (on ? "off" : "on"), WAIT.schalter, "input_boolean", on ? "turn_off" : "turn_on", { entity_id: AWAY });
       }}
     >
-      {on ? <Plane size={18} /> : <Home size={18} />} {on ? "Abwesend" : "Zuhause"}
+      <span key={String(on)} className={fb.sending ? "pop" : ""}>{on ? <Plane size={18} /> : <Home size={18} />}</span> {on ? "Abwesend" : "Zuhause"}
     </button>
   );
 }
@@ -93,7 +93,7 @@ function Metric({ icon: Icon, tone, label, value, sub, on, onClick, href, level 
   const body = (
     <>
       <span className="metric-top"><Icon size={18} /> {label}</span>
-      <b>{value}</b>
+      <b><Roll text={value} /></b>
       <small>{sub || "\u00a0"}</small>
       {level !== undefined && <span className="metric-level"><i style={{ transform: `scaleX(${Math.max(0, Math.min(1, level / 100))})` }} /></span>}
     </>
@@ -132,7 +132,7 @@ function RoomTile({ r }: { r: RoomConfig }) {
   return (
     <button type="button" className={`room-tile ${heating ? "heating" : ""} ${dead ? "dead" : ""}`} onClick={() => openRoom(r.climate)}>
       <span>{r.name}</span>
-      <b>{dead || cur == null ? "–" : `${fmtNum(Number(cur), 1)}°`}</b>
+      <b><Roll text={dead || cur == null ? "–" : `${fmtNum(Number(cur), 1)}°`} /></b>
       <small>{dead ? "offline" : open ? "Fenster offen" : off ? "aus" : `${heating ? "heizt auf" : "Soll"} ${fmtTargetShort(c.attributes)}`}</small>
     </button>
   );
@@ -161,6 +161,9 @@ function Regelungen() {
   );
 }
 
+const ACTION_ICON: [RegExp, LucideIcon][] = [[/alles_aus|verlassen/, LogOut], [/heiz|boost/, Flame], [/laden|auto/, Zap]];
+const actionIcon = (id: string) => ACTION_ICON.find(([re]) => re.test(id))?.[1] ?? Play;
+
 /** Skripte, die viel auf einmal schalten, fragen vorher nach */
 const ASK_FIRST = /alles_aus|verlassen/;
 
@@ -180,9 +183,10 @@ function QuickActions() {
     <section>
       <h2 className="section-title">Schnellaktionen</h2>
       <div className="quick">
-        {ids.map((id) => (
-          <button key={id} type="button" className={`btn ${running.includes(id) ? "running" : ""}`} onClick={() => start(id)}>{name(store.states[id])}</button>
-        ))}
+        {ids.map((id) => {
+          const Icon = actionIcon(id);
+          return <button key={id} type="button" className={`btn ${running.includes(id) ? "running" : ""}`} onClick={() => start(id)}><Icon size={18} /> {name(store.states[id])}</button>;
+        })}
       </div>
     </section>
   );
@@ -197,7 +201,7 @@ export function Overview() {
       {part("Hinweise", <Alerts />)}
       <div className="home-grid">
         <div className="home-main">
-          {part("Das Haus", wide ? <section className="card hero"><House><EnergyHeadline /></House></section> : <section className="card hero"><EnergyHeadline /><HouseArt crop /></section>)}
+          {part("Das Haus", wide ? <section className="card hero"><House><EnergyHeadline /></House></section> : <section className="card hero"><EnergyHeadline /><HouseTap /></section>)}
           {part("Messwerte", <Metrics />)}
         </div>
         <div className="home-side">

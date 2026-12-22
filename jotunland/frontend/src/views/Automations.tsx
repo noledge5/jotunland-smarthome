@@ -76,7 +76,7 @@ function Lists({ start }: { start: string }) {
     const pick = (test: (i: EntityInfo) => boolean) => infos.filter((i) => test(i) && mine(i)).sort((a, b) => a.name.localeCompare(b.name, "de"));
     return {
       automation: pick((i) => i.domain === "automation"),
-      helper: pick((i) => HELPER_DOMAINS.includes(i.domain) && !/ac_thor_auto_sollwert/.test(i.id)),
+      helper: pick((i) => HELPER_DOMAINS.includes(i.domain) && !/ac_thor_auto_sollwert|jotunland_raum_/.test(i.id)),
       script: pick((i) => i.domain === "script" && !INTERNAL_SCRIPT.test(i.id)),
     };
   }, [infos, scope]);

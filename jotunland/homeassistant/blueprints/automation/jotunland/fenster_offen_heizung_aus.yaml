@@ -84,6 +84,8 @@ actions:
             # nur wiederherstellen, wenn beim Öffnen ein Schnappschuss angelegt wurde
             value_template: "{{ expand('scene.' ~ szene) | count > 0 }}"
         sequence:
+          - variables:
+              aus_seit: "{{ ((expand(thermostat) | selectattr('state', 'eq', 'off') | map(attribute='last_changed') | map('as_timestamp') | list) + [now().timestamp()]) | min }}"
           - action: scene.turn_on
             target:
               entity_id: "scene.{{ szene }}"
@@ -92,3 +94,23 @@ actions:
             continue_on_error: true
             target:
               entity_id: "scene.{{ szene }}"
+          # Hat der Heizplan dieses Raums gewechselt, während das Fenster offen war, gilt der neue
+          # Sollwert – sonst heizte der Raum z. B. die ganze Nacht mit der Temperatur vom Abend weiter
+          - variables:
+              neu: >
+                {%- set ns = namespace(z={}) -%}
+                {%- set plan = state_attr('sensor.jotunland_heizplan', 'plan') -%}
+                {%- if plan is mapping and states.automation | selectattr('attributes.id', 'eq', 'jotunland_heizzeiten') | selectattr('state', 'eq', 'on') | list | count > 0 -%}
+                  {%- for t, p in plan.items() if t in thermostat and p.seit > aus_seit -%}
+                    {%- set ns.z = dict(ns.z, **{t: p.soll}) -%}
+                  {%- endfor -%}
+                {%- endif -%}
+                {{ ns.z }}
+          - if: "{{ neu | count > 0 }}"
+            then:
+              - wait_template: "{{ expand(thermostat) | selectattr('state', 'in', ['off', 'unavailable', 'unknown']) | list | count == 0 }}"
+                timeout: "00:01:00"
+                continue_on_timeout: true
+              - action: script.jotunland_thermostate
+                data:
+                  soll: "{{ neu }}"

@@ -6,7 +6,7 @@ Sie ist fürs Handy und den Desktop gebaut und zeigt alle Geräte an einem Ort:
 | Bereich | Was du siehst & steuerst |
 |---|---|
 | **Haus** | Hinweise (offene Fenster, leere Batterien, Störungen), das Haus mit laufenden Energieflüssen, Messwerte, Räume, letzte Entscheidungen der Regelungen, Schnellaktionen, Abwesend-Schalter |
-| **Heizung** | Jedes Heizkörperthermostat mit ± Solltemperatur, Modus, Fenster-offen-Hinweis und Batteriewarnung; Fröling-Kessel mit Pufferspeicher; Heizprogramm (Komfort-/Absenkzeiten) |
+| **Heizung** | Jedes Heizkörperthermostat mit ± Solltemperatur, Modus, Fenster-offen-Hinweis und Batteriewarnung; Fröling-Kessel mit Pufferspeicher; Heizprogramm (Komfort-/Absenkzeiten) fürs Haus oder je Heizkörper; Heizen nach dem Raumfühler |
 | **Energie** | Energiefluss live, Verlauf nach Tag/Woche/Monat mit Autarkie und Ladestand, Batterie, Wallbox mit Lademodus (Aus / Sofort / PV-Überschuss / Min + PV), AC THOR / Warmwasser |
 | **Geräte** | Alle Zigbee- und sonstigen Geräte nach Raum gruppiert: Licht (mit Dimmer), Steckdosen, Rollläden, Sensoren. Antippen öffnet Bedienung, Verlauf und Umbenennen. „Neues Gerät“ koppelt Zigbee-Geräte und vergibt Name und Raum |
 | **Verlauf** | Wann AC THOR und Wallbox gelaufen sind (Zeitstrahl, Dauer, kWh) und was wann passiert ist: Automationen, Entscheidungen der Regelungen, Eingriffe von Hand |
@@ -117,7 +117,7 @@ kopieren und Home Assistant neu starten.
 |---|---|
 | **PV-Überschussladen** | Berechnet jede Minute den Überschuss (PV − Verbrauch + aktuelle Ladeleistung) und stellt den Ladestrom passend ein. Pausiert, wenn 5 Minuten lang zu wenig Sonne da ist. Bei *Min + PV* wird immer mindestens mit dem Mindeststrom geladen. |
 | **Modus Sofort / Aus** | *Sofort* lädt mit Maximalstrom und schaltet nach dem Ladeende automatisch zurück auf *PV-Überschuss*. Dazu kommt eine Push-Nachricht mit der geladenen Energie. |
-| **Heizzeiten** | Stellt alle heizenden Thermostate zur Heizzeit auf Komfort, sonst auf Absenktemperatur. Bei *Abwesend* bleibt es bei der Absenktemperatur. Ausgeschaltete (Fenster offen) bleiben aus. |
+| **Heizzeiten** | Stellt die heizenden Thermostate zur Heizzeit auf Komfort, sonst auf Absenktemperatur – mit den Werten fürs Haus oder eigenen je Heizkörper. Bei *Abwesend* bleibt es bei der Absenktemperatur. Ausgeschaltete (Fenster offen) bleiben aus. |
 | **Sommerbetrieb** | Schaltet die Heizkörper aus, Warmwasser kommt dann vom AC THOR per PV. Beim Ausschalten wird der vorige Zustand wiederhergestellt. |
 | **Warmwasser-Nachheizung** | Liegt das Warmwasser 30 Minuten unter dem Minimum und scheint kaum Sonne, wird der Pelletkessel angefordert. |
 | **Kessel-Störung / Pelletvorrat** | Meldung bei einer Störung und bei weniger als 20 % Pellets – in Home Assistant und aufs Handy, sobald die App verbunden ist. |

@@ -1,3 +1,4 @@
+import { HOUSE_IDS, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry } from "../roomPlan";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import type { Area, DeviceInfo, RegEntity } from "./types";
 
@@ -133,6 +134,7 @@ function initialStates(): HassEntities {
     e("sensor.wohnzimmer_temperatur", 21.2, { friendly_name: "Temperatur Wohnzimmer", unit_of_measurement: "°C", device_class: "temperature" }),
     e("sensor.keller_sensor_temperature", 14.6, { friendly_name: "Keller Sensor Temperatur", unit_of_measurement: "°C", device_class: "temperature" }),
     e("sensor.keller_sensor_humidity", 58, { friendly_name: "Keller Sensor Luftfeuchtigkeit", unit_of_measurement: "%", device_class: "humidity" }),
+    e("sensor.jotunland_heizplan", "aktiv", { friendly_name: "Jotunland Heizplan", plan: {} }),
     e("sensor.jotunland_pv_ueberschuss", 0, { friendly_name: "Jotunland PV Ueberschuss", unit_of_measurement: "W", device_class: "power" }),
     e("binary_sensor.flur_bewegung", "off", { friendly_name: "Bewegung Flur", device_class: "motion" }),
     e("sun.sun", "above_horizon", { friendly_name: "Sonne" }),
@@ -186,7 +188,11 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
   const states = initialStates();
   const reg = initialRegistry();
   const userData: Record<string, unknown> = {};
-  const push = () => onChange({ ...states });
+  const push = () => {
+    if (heatPlan) heatPlan();
+    onChange({ ...states });
+  };
+  let heatPlan: (() => void) | undefined;
 
   const set = (id: string, state?: string | number, attrs?: Record<string, unknown>) => {
     const old = states[id];
@@ -202,6 +208,25 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
   };
 
   const num = (id: string) => Number(states[id]?.state ?? 0);
+
+  /** Rechnet wie sensor.jotunland_heizplan im Paket und stellt, wo sich etwas ändert */
+  heatPlan = () => {
+    const time = new Date().toTimeString().slice(0, 8);
+    const old = states["sensor.jotunland_heizplan"].attributes.plan as Record<string, PlanEntry>;
+    const plan: Record<string, PlanEntry> = {};
+    for (const c of Object.keys(states).filter((k) => k.startsWith("climate."))) {
+      const mode = modeOf(states, c);
+      if (mode === MANUAL) continue;
+      const own = mode === OWN, ids = own ? planIdsOf(c) : HOUSE_IDS;
+      const v = states[ids.start]?.state ?? "06:00:00", b = states[ids.ende]?.state ?? "22:00:00";
+      const inside = v < b ? v <= time && time < b : time >= v || time < b;
+      const komfort = inside && states["input_boolean.jotunland_abwesend"].state === "off";
+      const warm = num(ids.komfort), soll = komfort ? warm : num(ids.absenkung);
+      plan[c] = { soll, komfort, eigen: own, zeit: `${v.slice(0, 5)}–${b.slice(0, 5)}`, warm, seit: old[c]?.soll === soll ? old[c].seit : Date.now() / 1000 };
+      if (old[c] && old[c].soll !== soll && states[c].state !== "off") set(c, undefined, { temperature: soll });
+    }
+    if (JSON.stringify(plan) !== JSON.stringify(old)) set("sensor.jotunland_heizplan", undefined, { plan });
+  };
 
   // Physik light: Sonne folgt der Uhr, Wallbox und Warmwasser dem Überschuss, Netz ergibt sich daraus.
   set("sensor.envoy_122301_battery", Math.round(simAt(Date.now()).soc));
@@ -337,6 +362,16 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
         }
         case "config_entries/flow/progress":
           return [{ flow_id: "demo", handler: "kiwigrid", context: { source: "zeroconf", title_placeholders: { name: "gridBox" } } }] as T;
+        case "input_number/create":
+        case "input_select/create":
+        case "input_datetime/create": {
+          const domain = type.split("/")[0], { id: _id, name: object, ...attrs } = rest;
+          const id = `${domain}.${String(object)}`;
+          states[id] = e(id, domain === "input_number" ? Number(rest.min) : domain === "input_select" ? (rest.options as string[])[0] : "00:00:00", { ...attrs, friendly_name: object });
+          reg.entities.push({ entity_id: id, device_id: null, platform: domain, area_id: null });
+          window.setTimeout(push, 60);
+          return { id: object } as T;
+        }
         case "search/related":
           return {} as T;
         case "config/device_registry/list":

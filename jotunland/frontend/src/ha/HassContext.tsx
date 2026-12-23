@@ -16,6 +16,8 @@ interface HassCtx {
   error?: string;
   /** erste Zustände sind da */
   ready: boolean;
+  /** Ist Home Assistant ganz hochgefahren? Vorher stehen Regelungen still. undefined = noch unbekannt */
+  running?: boolean;
   settings: ConnSettings;
   isDemo: boolean;
   /** null = kein Add-on, undefined = wird noch geprüft */
@@ -110,6 +112,7 @@ export function errorText(err: unknown): string {
 export function HassProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<ConnSettings>(loadSettings);
   const [status, setStatus] = useState<Status>("connecting");
+  const [running, setRunning] = useState<boolean>();
   const [ready, setReady] = useState(false);
   const [addon, setAddon] = useState<AddonStatus | null | undefined>(undefined);
   const [error, setError] = useState<string>();
@@ -244,6 +247,7 @@ export function HassProvider({ children }: { children: ReactNode }) {
     let retryTimer: number | undefined;
     let flushTimer: number | undefined;
     let regTimer: number | undefined;
+    let startTimer: number | undefined;
     let lastFlush = 0;
     let latest = (): HassEntities => ({});
     const unsubs: (() => void)[] = [];
@@ -262,6 +266,15 @@ export function HassProvider({ children }: { children: ReactNode }) {
       loadOverrides();
       loadDecisions();
     };
+    /** Nach einem Neustart steht die Verbindung lange vor den Regelungen, manchmal Minuten */
+    const checkRunning = async (c: Connection) => {
+      window.clearTimeout(startTimer);
+      const state = await c.sendMessagePromise<{ state?: string }>({ type: "get_config" }).then((x) => x.state, () => undefined);
+      if (cancelled || !state || !c.connected) return;
+      const up = state !== "NOT_RUNNING" && state !== "STARTING";
+      setRunning(up);
+      if (!up) startTimer = window.setTimeout(() => void checkRunning(c), 3000);
+    };
     setStatus("connecting");
     if (!tries.current) setError(undefined); // bei Wiederholung den letzten Fehler stehen lassen
 
@@ -273,6 +286,7 @@ export function HassProvider({ children }: { children: ReactNode }) {
           onChange();
         });
         setStatus("connected");
+        setRunning(true);
         loadAll();
       });
       return () => {
@@ -303,11 +317,16 @@ export function HassProvider({ children }: { children: ReactNode }) {
       .then((c) => {
         if (cancelled) return c.close();
         conn.current = c;
-        c.addEventListener("disconnected", () => !cancelled && setStatus("reconnecting"));
+        c.addEventListener("disconnected", () => {
+          if (cancelled) return;
+          setStatus("reconnecting");
+          setRunning(undefined);
+        });
         c.addEventListener("ready", () => {
           if (cancelled) return;
           setStatus("connected");
           setError(undefined);
+          void checkRunning(c);
           // während der Trennung kann sich Registry/Zuordnung geändert haben
           loadAll();
           if (isAddon) refreshAddon();
@@ -339,6 +358,7 @@ export function HassProvider({ children }: { children: ReactNode }) {
         tries.current = 0;
         setError(undefined);
         setStatus("connected");
+        void checkRunning(c);
         loadAll();
         return states.then(keep);
       })
@@ -363,6 +383,7 @@ export function HassProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(flushTimer);
       window.clearTimeout(retryTimer);
       window.clearTimeout(regTimer);
+      window.clearTimeout(startTimer);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
       window.removeEventListener("online", check);
@@ -475,10 +496,10 @@ export function HassProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<HassCtx>(
     () => ({
-      status, error, ready, settings, isDemo: settings.mode === "demo", addon, refreshAddon, addonApi, areas, devices, meta, infos, registryAvailable, config,
+      status, error, ready, running, settings, isDemo: settings.mode === "demo", addon, refreshAddon, addonApi, areas, devices, meta, infos, registryAvailable, config,
       mapping, mappingSource: source, overrides, rooms, areaName, callService, notify, ws, subscribe, automationApi, refreshRegistry, setOverride, applySettings,
     }),
-    [status, error, ready, settings, addon, refreshAddon, areas, devices, meta, infos, registryAvailable, config, mapping, source, overrides, rooms, areaName, callService, notify, ws, subscribe, automationApi, refreshRegistry, setOverride, applySettings],
+    [status, error, ready, running, settings, addon, refreshAddon, areas, devices, meta, infos, registryAvailable, config, mapping, source, overrides, rooms, areaName, callService, notify, ws, subscribe, automationApi, refreshRegistry, setOverride, applySettings],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

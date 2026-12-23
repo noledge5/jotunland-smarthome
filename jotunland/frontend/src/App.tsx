@@ -117,7 +117,7 @@ function Sheets() {
 }
 
 function Shell() {
-  const { status, error, isDemo, config, addon, settings, ready, applySettings } = useHass();
+  const { status, error, isDemo, config, addon, settings, ready, running, applySettings } = useHass();
   const [page, ...sub] = useRoute();
   // Als Add-on (Ingress) verbindet der Server – Adresse/Token einzugeben ergibt dort keinen Sinn
   const viaAddon = !!addon || servedViaIngress();
@@ -177,6 +177,9 @@ function Shell() {
         )}
         {lost && ready && (
           <div className="notice warn" role="status"><LoaderCircle size={18} className="spin" /><span>Verbindung unterbrochen – die Werte sind nicht aktuell. Verbinde neu …</span></div>
+        )}
+        {running === false && ready && (
+          <div className="notice" role="status"><LoaderCircle size={18} className="spin" /><span>Home Assistant startet noch. Solange fehlen Regelungen und manche Werte.</span></div>
         )}
         {outdated && (
           <div className="notice" role="status">

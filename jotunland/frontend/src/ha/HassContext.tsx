@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { callService as haCallService, ERR_CANNOT_CONNECT, ERR_CONNECTION_LOST, ERR_INVALID_AUTH, subscribeEntities, type Connection, type HassEntities, type HassEntity } from "home-assistant-js-websocket";
+import { callService as haCallService, ERR_CANNOT_CONNECT, ERR_CONNECTION_LOST, ERR_INVALID_AUTH, type Connection, type HassEntities, type HassEntity } from "home-assistant-js-websocket";
 import { addonApi, clearTokens, coreApi, connect, connectAddon, loadSettings, needsSetup, probeAddon, saveSettings, servedViaIngress, sessionExpired, type AddonStatus, type ConnSettings, type Method } from "./connection";
 import type { DemoHome } from "./demo";
 import type { Area, DeviceInfo, EntityMeta, RegEntity } from "./types";
 import { EMPTY_CONFIG, loadConfig, resolveMapping, resolveRooms, type JotunConfig, type Mapping, type MappingSource, type RoomConfig } from "../config";
 import { buildInfos, type EntityInfo } from "../discovery";
+import { EntityFeed, type EntityEvent } from "./entities";
 import { createStore, deviceNames, onReset, store, useEntityById, useShape } from "./store";
 
 export type Status = "setup" | "connecting" | "connected" | "reconnecting" | "error";
@@ -244,17 +245,16 @@ export function HassProvider({ children }: { children: ReactNode }) {
     let flushTimer: number | undefined;
     let regTimer: number | undefined;
     let lastFlush = 0;
-    let latest: HassEntities = {};
+    let latest = (): HassEntities => ({});
     const unsubs: (() => void)[] = [];
     const flush = () => {
       flushTimer = undefined;
       lastFlush = Date.now();
       if (cancelled) return;
-      store.set(latest);
+      store.set(latest());
       setReady(true);
     };
-    const onEntities = (s: HassEntities) => {
-      latest = s;
+    const onChange = () => {
       flushTimer ??= window.setTimeout(flush, Math.max(0, lastFlush + FLUSH_MS - Date.now()));
     };
     const loadAll = () => {
@@ -268,7 +268,10 @@ export function HassProvider({ children }: { children: ReactNode }) {
     if (settings.mode === "demo") {
       import("./demo").then(({ startDemo }) => {
         if (cancelled) return;
-        demo.current = startDemo(onEntities);
+        demo.current = startDemo((s) => {
+          latest = () => s;
+          onChange();
+        });
         setStatus("connected");
         loadAll();
       });
@@ -316,12 +319,16 @@ export function HassProvider({ children }: { children: ReactNode }) {
           setError(err === ERR_INVALID_AUTH ? "Anmeldung abgelaufen – bitte neu anmelden" : `Neuverbindung fehlgeschlagen (${errorText(err)})`);
           setStatus("error");
         });
-        unsubs.push(subscribeEntities(c, onEntities));
-        const listen = <T,>(cb: (ev: T) => void, type: string) =>
-          c.subscribeEvents<T>(cb, type).then(
-            (u) => void (cancelled ? u().catch(() => undefined) : unsubs.push(() => void u().catch(() => undefined))),
-            () => undefined, // ohne Admin-Rechte nur die geladenen Daten
-          );
+        const keep = (off: () => Promise<void>) => void (cancelled ? off().catch(() => undefined) : unsubs.push(() => void off().catch(() => undefined)));
+        const feed = new EntityFeed();
+        latest = feed.take;
+        c.addEventListener("ready", feed.restart);
+        const states = c.subscribeMessage<EntityEvent>((ev) => {
+          feed.add(ev);
+          onChange();
+        }, { type: "subscribe_entities" });
+        // ohne Admin-Rechte nur die geladenen Daten
+        const listen = <T,>(cb: (ev: T) => void, type: string) => c.subscribeEvents<T>(cb, type).then(keep, () => undefined);
         listen<{ data: { name?: string; message?: string }; time_fired: string }>((ev) => addDecisions([{ ...ev.data, when: Date.parse(ev.time_fired) }]), "logbook_entry");
         // Umbenannt oder angelernt (auch direkt in HA): Räume und Namen von selbst nachziehen
         const registryChanged = () => {
@@ -333,6 +340,7 @@ export function HassProvider({ children }: { children: ReactNode }) {
         setError(undefined);
         setStatus("connected");
         loadAll();
+        return states.then(keep);
       })
       .catch((err: unknown) => {
         if (cancelled) return;

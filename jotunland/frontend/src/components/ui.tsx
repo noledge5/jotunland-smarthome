@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import { ChevronLeft, Hand, TriangleAlert, X } from "lucide-react";
 import { onBackButton } from "../backButton";
 import { createStore } from "../ha/store";
+import { still } from "./motion";
 
 export type Tone = "sun" | "heat" | "water" | "car" | "battery" | "grid" | "house";
 
@@ -74,21 +75,22 @@ export function Stat({ label, value, sub, big }: { label: string; value: ReactNo
   );
 }
 
-/** merkt sich beim Einsetzen die Richtung – so bewegen sich nur Ziffern, die neu sind */
-function RollChar({ ch, dir }: { ch: string; dir: number }) {
-  const [d] = useState(dir);
-  return <span className={d ? "roll" : undefined} style={d ? ({ ["--d" as string]: d } as CSSProperties) : undefined}>{ch}</span>;
+/** merkt sich beim Einsetzen Richtung und Vorgänger – so bewegen sich nur Ziffern, die neu sind */
+function RollChar({ ch, dir, old }: { ch: string; dir: number; old?: string }) {
+  const [from] = useState({ dir, old });
+  if (!from.dir) return <span>{ch}</span>;
+  return <span className="roll" style={{ ["--d" as string]: from.dir } as CSSProperties}><span>{ch}</span><i>{from.old}</i></span>;
 }
 const figure = (t: string) => parseFloat(t.replace(/\./g, "").replace(",", ".")) || 0;
 
-/** Messwert, dessen Ziffern beim Ändern einrollen: nach oben, wenn er steigt, sonst nach unten */
+/** Messwert, dessen Ziffern beim Ändern weiterrollen: nach oben, wenn er steigt, sonst nach unten */
 export function Roll({ text }: { text: string }) {
-  const [s, setS] = useState({ text, dir: 0 });
-  if (s.text !== text) setS({ text, dir: figure(text) >= figure(s.text) ? 1 : -1 });
+  const [s, setS] = useState({ text, dir: 0, old: "" });
+  if (s.text !== text) setS({ text, dir: figure(text) >= figure(s.text) ? 1 : -1, old: s.text });
   return (
     <>
       <span className="sr-only">{text}</span>
-      <span className="rolls" aria-hidden="true">{[...text].map((ch, i) => <RollChar key={`${text.length - i}${ch}`} ch={ch} dir={s.dir} />)}</span>
+      <span className="rolls" aria-hidden="true">{[...text].map((ch, i) => <RollChar key={`${text.length - i}${ch}`} ch={ch} dir={s.dir} old={s.old.at(i - text.length)} />)}</span>
     </>
   );
 }
@@ -124,6 +126,20 @@ export function Tip({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
+/** Legt die helle Fläche unter die Auswahl. Gemessen, weil lange Wörter ihre Spalte breiter machen – und erst alles
+    gelesen, dann alles geschrieben, sonst rechnet der Browser die Seite für jede Auswahl einmal neu aus. */
+function placeGlides(boxes: Element[]) {
+  const at = boxes.map((box) => box.querySelector<HTMLElement>("[aria-checked=true]")).map((el) => el && [el.offsetLeft, el.offsetWidth]);
+  (boxes as HTMLElement[]).forEach((box, i) => {
+    box.classList.toggle("placed", !!at[i]?.[1]);
+    if (!at[i]) return;
+    box.style.setProperty("--l", `${at[i][0]}px`);
+    box.style.setProperty("--w", `${at[i][1]}px`);
+  });
+}
+// meldet sich auch beim ersten Beobachten, noch bevor das Bild erscheint
+let glides: ResizeObserver | undefined;
+
 /** Segmentierte Auswahl. `scroll`: viele Einträge laufen seitlich, statt umzubrechen. */
 export function Segments({ options, value, onChange, disabled, label, scroll }: {
   options: { value: string; label: ReactNode }[];
@@ -139,25 +155,22 @@ export function Segments({ options, value, onChange, disabled, label, scroll }: 
     const box = ref.current, el = box?.querySelector<HTMLElement>("[aria-checked=true]");
     if (scroll && box && el) box.scrollTo({ left: el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, behavior: "smooth" });
   }, [value, scroll]);
-  // Die helle Fläche gleitet zur neuen Auswahl. Gemessen, weil lange Wörter ihre Spalte breiter machen
+  // Die helle Fläche gleitet zur neuen Auswahl, beim Erscheinen der Seite steht sie schon richtig
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box || scroll) return;
-    const place = () => {
-      const el = box.querySelector<HTMLElement>("[aria-checked=true]");
-      box.classList.toggle("placed", !!el?.offsetWidth);
-      if (!el) return;
-      box.style.setProperty("--l", `${el.offsetLeft}px`);
-      box.style.setProperty("--w", `${el.offsetWidth}px`);
-    };
-    place();
-    const frame = requestAnimationFrame(() => box.classList.add("glides"));
-    const o = new ResizeObserver(place);
+    const o = (glides ??= new ResizeObserver((list) => placeGlides(list.map((x) => x.target))));
     o.observe(box);
+    const frame = requestAnimationFrame(() => box.classList.add("glides"));
     return () => {
       cancelAnimationFrame(frame);
-      o.disconnect();
+      o.unobserve(box);
     };
+  }, [scroll]);
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    if (!first.current && !scroll) placeGlides([ref.current!]);
+    first.current = false;
   }, [value, scroll, options.length]);
   const onKey = (e: KeyboardEvent) => {
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
@@ -382,7 +395,7 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, onBack, page, dir
   const close = useRef(() => {
     if (leaving.current) return;
     leaving.current = true;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return done.current();
+    if (still()) return done.current();
     box.current!.style.transform = "";
     backdrop.current!.classList.add("leaving");
     window.setTimeout(() => done.current(), 170);

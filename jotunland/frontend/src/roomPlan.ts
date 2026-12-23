@@ -17,13 +17,22 @@ export const HOUSE_IDS = {
   start: "input_datetime.jotunland_heizen_start",
   ende: "input_datetime.jotunland_heizen_ende",
 };
-/** Samstag und Sonntag; gilt nur, wenn „an“ eingeschaltet ist */
+/** Samstag, Sonntag und Feiertage; gilt nur, wenn „an“ eingeschaltet ist */
 export const HOUSE_WEEKEND = {
   an: "input_boolean.jotunland_wochenende",
   start: "input_datetime.jotunland_wochenende_start",
   ende: "input_datetime.jotunland_wochenende_ende",
 };
 export type WeekendIds = typeof HOUSE_WEEKEND;
+/** Welche Feiertage zum Wochenende zählen (fürs ganze Haus), und die Liste, die das Paket daraus rechnet */
+export const HOLIDAYS = { wahl: "input_select.jotunland_feiertage", liste: "sensor.jotunland_feiertage" };
+/** Name je Tag: { "2026-12-25": "1. Weihnachtstag" } */
+export type Holidays = Record<string, string>;
+const NO_HOLIDAYS: Holidays = {};
+export const holidaysOf = (s: HassEntities): Holidays => (s[HOLIDAYS.liste]?.attributes.tage as Holidays | undefined) ?? NO_HOLIDAYS;
+export const hasHolidays = (list: Holidays) => Object.keys(list).length > 0;
+const two = (n: number) => String(n).padStart(2, "0");
+export const dayKey = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 export type PlanValue = keyof typeof HOUSE_IDS;
 
 export function planIdsOf(climate: string): Record<PlanValue | "modus", string> {
@@ -85,34 +94,45 @@ export function missingWeekend(s: HassEntities, climate: string, label: string):
 }
 
 const minute = (t: string) => t.slice(0, 5);
-/** „21,5 °C von 06:00 bis 22:00 Uhr, am Wochenende 08:00 bis 23:00 Uhr, sonst 18 °C“ */
+/** „21,5 °C von 06:00 bis 22:00 Uhr, am Wochenende und an Feiertagen 08:00 bis 23:00 Uhr, sonst 18 °C“ */
 export function houseText(s: HassEntities, temp: (n: number) => string): string {
   const we = s[HOUSE_WEEKEND.an]?.state === "on" ? [s[HOUSE_WEEKEND.start]?.state, s[HOUSE_WEEKEND.ende]?.state] : [];
-  const weekend = we.length && we.every((t) => t?.includes(":")) ? `, am Wochenende ${minute(we[0])} bis ${minute(we[1])} Uhr` : "";
+  const weekend = we.length && we.every((t) => t?.includes(":")) ? `, am Wochenende ${hasHolidays(holidaysOf(s)) ? "und an Feiertagen " : ""}${minute(we[0])} bis ${minute(we[1])} Uhr` : "";
   return `${temp(Number(houseValue(s, "komfort")))} von ${minute(String(houseValue(s, "start")))} bis ${minute(String(houseValue(s, "ende")))} Uhr${weekend}, sonst ${temp(Number(houseValue(s, "absenkung")))}`;
 }
 
 export type Span = [from: string, to: string];
-export const isWeekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
+/** Gelten an diesem Tag die Zeiten vom Wochenende? */
+export const isFree = (d: Date, list: Holidays = NO_HOLIDAYS) => d.getDay() === 0 || d.getDay() === 6 || dayKey(d) in list;
+/** Der nächste Feiertag unter der Woche, heute eingeschlossen – am Wochenende ändert er nichts */
+export function nextHoliday(list: Holidays, now: Date): { at: Date; name: string } | undefined {
+  const today = dayKey(now);
+  for (const k of Object.keys(list).sort()) {
+    const [y, m, d] = k.split("-").map(Number), at = new Date(y, m - 1, d);
+    if (k >= today && !isFree(at)) return { at, name: list[k] };
+  }
+}
 /** Gilt gerade Komfort, und nach welcher Heizzeit? Rechnet wie sensor.jotunland_heizplan im Paket:
- *  Eine Heizzeit gehört zu dem Tag, an dem sie beginnt – Freitag bis 1 Uhr läuft auch am Samstag bis 1 Uhr. */
-export function heatingAt(d: Date, week: Span, weekend?: Span): { komfort: boolean; span: Span } {
+ *  Eine Heizzeit gehört zu dem Tag, an dem sie beginnt – Freitag bis 1 Uhr läuft auch am Samstag bis 1 Uhr.
+ *  `fest`: der Feiertag, dessentwegen die Zeiten vom Wochenende gelten. */
+export function heatingAt(d: Date, week: Span, weekend?: Span, list: Holidays = NO_HOLIDAYS): { komfort: boolean; span: Span; fest: string } {
   const t = d.toTimeString().slice(0, 8);
-  const of = (x: Date) => (weekend && isWeekend(x) ? weekend : week);
-  const today = of(d), before = of(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
-  if (before[0] > before[1] && t < before[1]) return { komfort: true, span: before };
-  return { komfort: today[0] === today[1] || (today[0] <= t && (t < today[1] || today[0] > today[1])), span: today };
+  const of = (x: Date) => (weekend && isFree(x, list) ? weekend : week);
+  const fest = (x: Date) => (weekend && !isFree(x) && list[dayKey(x)]) || "";
+  const eve = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1), today = of(d), before = of(eve);
+  if (before[0] > before[1] && t < before[1]) return { komfort: true, span: before, fest: fest(eve) };
+  return { komfort: today[0] === today[1] || (today[0] <= t && (t < today[1] || today[0] > today[1])), span: today, fest: fest(d) };
 }
 
 /** Nächster Wechsel zwischen Komfort und Absenkung; keiner, wenn es immer gleich bleibt */
-export function nextChange(d: Date, week: Span, weekend?: Span): { at: Date; komfort: boolean } | undefined {
-  const now = heatingAt(d, week, weekend).komfort;
+export function nextChange(d: Date, week: Span, weekend?: Span, list?: Holidays): { at: Date; komfort: boolean } | undefined {
+  const now = heatingAt(d, week, weekend, list).komfort;
   const times = [...new Set(["00:00:00", ...week, ...(weekend ?? [])])].sort();
   for (let day = 0; day <= 7; day++)
     for (const t of times) {
       const [h, m, s] = t.split(":").map(Number);
       const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() + day, h, m, s || 0);
-      if (at > d && heatingAt(at, week, weekend).komfort !== now) return { at, komfort: !now };
+      if (at > d && heatingAt(at, week, weekend, list).komfort !== now) return { at, komfort: !now };
     }
 }
 
@@ -126,7 +146,7 @@ export function comingUp(s: HassEntities, d: Date, climate?: string): { at: Date
     return v.every((t) => t.includes(":")) ? v : undefined;
   };
   const week = span(ids);
-  const next = week && nextChange(d, week, s[we.an]?.state === "on" ? span(we) : undefined);
+  const next = week && nextChange(d, week, s[we.an]?.state === "on" ? span(we) : undefined, holidaysOf(s));
   const soll = next && Number(s[next.komfort ? ids.komfort : ids.absenkung]?.state);
   return next && Number.isFinite(soll) ? { ...next, soll: soll! } : undefined;
 }
@@ -135,7 +155,7 @@ export function comingUp(s: HassEntities, d: Date, climate?: string): { at: Date
 export function whenText(at: Date, now: Date): string {
   const days = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
   const day = days === 0 ? "" : days === 1 ? "morgen " : `${at.toLocaleDateString("de-DE", { weekday: "long" })} `;
-  return `${day}um ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")} Uhr`;
+  return `${day}um ${two(at.getHours())}:${two(at.getMinutes())} Uhr`;
 }
 
 export const BOOST = "script.jotunland_heizung_boost";
@@ -158,6 +178,8 @@ export interface PlanEntry {
   komfort: boolean;
   eigen: boolean;
   zeit: string;
+  /** Feiertag, dessentwegen die Zeiten vom Wochenende gelten; ab Paket 12 */
+  fest?: string;
   warm: number;
   seit: number;
 }

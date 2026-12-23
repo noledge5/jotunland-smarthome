@@ -1,7 +1,8 @@
 import type { HassEntities } from "home-assistant-js-websocket";
 import { describe, expect, it } from "vitest";
 import packageYaml from "../../../homeassistant/packages/jotunland.yaml?raw";
-import { boostUntil, BOOST, comingUp, heatingAt, nextChange, whenText, HOUSE, HOUSE_IDS, HOUSE_WEEKEND, houseText, houseValue, missingWeekend, weekendIdsOf, type Span, MANUAL, missingHelpers, modeOf, OWN, planIdsOf } from "../roomPlan";
+import { HOLIDAY_OPTIONS, holidays } from "../holidays";
+import { boostUntil, BOOST, comingUp, heatingAt, HOLIDAYS, nextChange, nextHoliday, whenText, HOUSE, HOUSE_IDS, HOUSE_WEEKEND, houseText, houseValue, missingWeekend, weekendIdsOf, type Span, MANUAL, missingHelpers, modeOf, OWN, planIdsOf } from "../roomPlan";
 
 const states = (x: Record<string, string>) => Object.fromEntries(Object.entries(x).map(([entity_id, state]) => [entity_id, { entity_id, state, attributes: {} }])) as unknown as HassEntities;
 const ids = planIdsOf("climate.bad");
@@ -42,8 +43,8 @@ describe("Heizzeiten am Wochenende", () => {
     expect(at(26, "07:00", week).komfort).toBe(true);
   });
   it("lässt eine Heizzeit über Mitternacht zu Ende laufen", () => {
-    expect(at(26, "00:30", late, weekend)).toEqual({ komfort: true, span: late });
-    expect(at(26, "01:00", late, weekend)).toEqual({ komfort: false, span: weekend });
+    expect(at(26, "00:30", late, weekend)).toEqual({ komfort: true, span: late, fest: "" });
+    expect(at(26, "01:00", late, weekend)).toEqual({ komfort: false, span: weekend, fest: "" });
     expect(at(28, "00:30", week, late).komfort).toBe(true);
     expect(at(26, "00:30", week, late).komfort).toBe(false);
   });
@@ -61,6 +62,57 @@ describe("Heizzeiten am Wochenende", () => {
     const t = (n: number) => `${n} °C`;
     expect(houseText(states(s), t)).toBe("21 °C von 06:00 bis 22:00 Uhr, am Wochenende 08:00 bis 23:00 Uhr, sonst 18 °C");
     expect(houseText(states({ ...s, [HOUSE_WEEKEND.an]: "off" }), t)).toBe("21 °C von 06:00 bis 22:00 Uhr, sonst 18 °C");
+  });
+});
+
+describe("Feiertage", () => {
+  const list = holidays("Bundesweite", 2026);
+  const year = (choice: string, y: number) => Object.entries(holidays(choice, y)).filter(([k]) => k.startsWith(String(y))).map(([k, name]) => `${k.slice(8)}.${k.slice(5, 7)}. ${name}`);
+  it("heißen im Paket wie hier", () => {
+    expect(packageYaml).toContain(`states('${HOLIDAYS.wahl}')`);
+    expect(packageYaml).toContain(`state_attr('${HOLIDAYS.liste}', 'tage')`);
+    expect(packageYaml).toContain("not in ['Keine', ");
+    expect(HOLIDAY_OPTIONS.slice(0, 2)).toEqual(["Bundesweite", "Keine"]);
+    expect(new Set(HOLIDAY_OPTIONS.slice(2).map((o) => o.split(" (")[0])).size).toBe(16);
+  });
+  it("sind für 2027 die amtlichen", () => {
+    const bund = ["01.01. Neujahr", "26.03. Karfreitag", "29.03. Ostermontag", "01.05. Tag der Arbeit", "06.05. Christi Himmelfahrt", "17.05. Pfingstmontag", "03.10. Tag der Deutschen Einheit", "25.12. 1. Weihnachtstag", "26.12. 2. Weihnachtstag"];
+    expect(year("Bundesweite", 2027).sort()).toEqual([...bund].sort());
+    const extra = (choice: string) => year(choice, 2027).filter((x) => !bund.includes(x)).map((x) => x.slice(7));
+    expect(extra("Keine")).toEqual([]);
+    expect(extra("Baden-Württemberg")).toEqual(["Heilige Drei Könige", "Fronleichnam", "Allerheiligen"]);
+    expect(extra("Bayern (katholische Gemeinde)")).toEqual(["Heilige Drei Könige", "Fronleichnam", "Mariä Himmelfahrt", "Allerheiligen"]);
+    expect(extra("Berlin")).toEqual(["Internationaler Frauentag"]);
+    expect(extra("Sachsen")).toEqual(["Reformationstag", "Buß- und Bettag"]);
+    expect(extra("Sachsen-Anhalt")).toEqual(["Heilige Drei Könige", "Reformationstag"]);
+    expect(extra("Thüringen")).toEqual(["Weltkindertag", "Reformationstag"]);
+    expect(year("Sachsen", 2027)).toContain("17.11. Buß- und Bettag");
+    expect(year("Hessen", 2027)).toContain("27.05. Fronleichnam");
+  });
+  it("kennen Ostern auch in den Sonderfällen", () => {
+    const monday = (y: number) => year("Bundesweite", y).find((x) => x.endsWith("Ostermontag"));
+    expect([2026, 2038, 2049, 2076, 2099].map(monday)).toEqual(["06.04. Ostermontag", "26.04. Ostermontag", "19.04. Ostermontag", "20.04. Ostermontag", "13.04. Ostermontag"]);
+  });
+  it("bekommen die Zeiten vom Wochenende", () => {
+    const week: Span = ["06:00:00", "22:00:00"], weekend: Span = ["08:00:00", "23:00:00"];
+    const at = (d: Date, w: Span | undefined = weekend) => heatingAt(d, week, w, list);
+    expect(at(new Date(2026, 11, 25, 7))).toEqual({ komfort: false, span: weekend, fest: "1. Weihnachtstag" });
+    expect(at(new Date(2026, 11, 24, 7))).toEqual({ komfort: true, span: week, fest: "" });
+    expect(at(new Date(2026, 11, 26, 7)).fest).toBe(""); // Samstag, dafür braucht es keinen Feiertag
+    expect(heatingAt(new Date(2026, 11, 25, 7), week, undefined, list)).toEqual({ komfort: true, span: week, fest: "" });
+    // Die Heizzeit vom Feiertag läuft nach Mitternacht aus und gehört noch zu ihm
+    expect(heatingAt(new Date(2027, 2, 30, 0, 30), week, ["17:00:00", "01:00:00"], holidays("Bundesweite", 2027))).toMatchObject({ komfort: true, fest: "Ostermontag" });
+    expect(nextChange(new Date(2026, 11, 24, 23), week, weekend, list)?.at).toEqual(new Date(2026, 11, 25, 8));
+  });
+  it("nennen den nächsten unter der Woche", () => {
+    expect(nextHoliday(list, new Date(2026, 11, 25, 12))).toEqual({ at: new Date(2026, 11, 25), name: "1. Weihnachtstag" });
+    // 3. Oktober 2026 ist ein Samstag
+    expect(nextHoliday(list, new Date(2026, 8, 20))?.name).toBe("1. Weihnachtstag");
+    expect(nextHoliday({}, new Date())).toBeUndefined();
+  });
+  it("stehen in der Beschreibung fürs Haus", () => {
+    const s = { ...states({ [HOUSE_IDS.komfort]: "21", [HOUSE_WEEKEND.an]: "on", [HOUSE_WEEKEND.start]: "08:00:00", [HOUSE_WEEKEND.ende]: "23:00:00" }), [HOLIDAYS.liste]: { attributes: { tage: list } } } as unknown as HassEntities;
+    expect(houseText(s, (n) => `${n} °C`)).toBe("21 °C von 06:00 bis 22:00 Uhr, am Wochenende und an Feiertagen 08:00 bis 23:00 Uhr, sonst 18 °C");
   });
 });
 

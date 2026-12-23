@@ -12,7 +12,7 @@ import { HelperControl } from "../components/controls";
 import { stepIcon } from "../components/stepIcon";
 import { Fb, useConfirm, useMinute, WAIT } from "../components/feedback";
 import { name, nb, relTime, unavailable } from "../format";
-import { HOUSE_WEEKEND } from "../roomPlan";
+import { HOLIDAYS, HOUSE_WEEKEND } from "../roomPlan";
 import type { EntityInfo } from "../discovery";
 
 const Builder = lazy(() => load(() => import("./Builder")).then((m) => ({ default: m.Builder })));
@@ -122,7 +122,7 @@ function AutomationList({ list }: { list: EntityInfo[] }) {
 
 /** Stellschrauben nach Thema statt alphabetisch durcheinander */
 const TOPICS: [string, RegExp][] = [
-  ["Heizung", /heiz|raumf|thermostat|komfort|eco|absenk|wochenende|abwesen|fenster|sommer|pellet/],
+  ["Heizung", /heiz|raumf|thermostat|komfort|eco|absenk|wochenende|feiertag|abwesen|fenster|sommer|pellet/],
   ["Warmwasser", /warmwasser|ac_thor|acthor/],
   ["Wallbox", /wallbox|batterie|laden/],
 ];
@@ -131,13 +131,13 @@ const TOPIC_ICON: Record<string, LucideIcon> = { Heizung: Thermometer, Warmwasse
 const topicOf = (id: string) => (/ac_thor|warmwasser/.test(id) ? "Warmwasser" : TOPICS.find(([, re]) => re.test(id))?.[0] ?? "Weitere");
 
 /** Reihenfolge wie beim Einstellen gedacht: Temperaturen, Zeiten, dann Schalter. Unbekanntes folgt alphabetisch. */
-const ORDER = ["wallbox_modus", "komfort_temperatur", "eco_temperatur", "heizen_start", "heizen_ende", "wochenende", "wochenende_start", "wochenende_ende", "abwesend", "sommerbetrieb", "warmwasser_minimum", "wallbox_min_ampere", "wallbox_max_ampere", "wallbox_phasen", "batterie_vorrang"];
+const ORDER = ["wallbox_modus", "komfort_temperatur", "eco_temperatur", "heizen_start", "heizen_ende", "wochenende", "wochenende_start", "wochenende_ende", "feiertage", "abwesend", "sommerbetrieb", "warmwasser_minimum", "wallbox_min_ampere", "wallbox_max_ampere", "wallbox_phasen", "batterie_vorrang"];
 const rank = (id: string) => (ORDER.indexOf(id.split(".")[1].replace("jotunland_", "")) + 1 || ORDER.length + 1);
 
 function HelperGroups({ list }: { list: EntityInfo[] }) {
-  // Zeiten fürs Wochenende nur, wenn sie auch gelten
+  // Was zum Wochenende gehört nur, wenn es auch gilt
   const weekend = useEntityById(HOUSE_WEEKEND.an)?.state === "on";
-  list = list.filter((h) => weekend || (h.id !== HOUSE_WEEKEND.start && h.id !== HOUSE_WEEKEND.ende)).sort((a, b) => rank(a.id) - rank(b.id));
+  list = list.filter((h) => weekend || ![HOUSE_WEEKEND.start, HOUSE_WEEKEND.ende, HOLIDAYS.wahl].includes(h.id)).sort((a, b) => rank(a.id) - rank(b.id));
   const groups = GROUPS.map((t) => ({ t, items: list.filter((h) => topicOf(h.id) === t) })).filter((g) => g.items.length);
   return (
     <>

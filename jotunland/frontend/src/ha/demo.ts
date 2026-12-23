@@ -1,4 +1,5 @@
-import { BOOST, heatingAt, HOUSE_IDS, HOUSE_WEEKEND, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry, weekendIdsOf, type Span } from "../roomPlan";
+import { HOLIDAY_OPTIONS, holidays } from "../holidays";
+import { BOOST, heatingAt, HOLIDAYS, holidaysOf, HOUSE_IDS, HOUSE_WEEKEND, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry, weekendIdsOf, type Span } from "../roomPlan";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import type { Area, DeviceInfo, RegEntity } from "./types";
 
@@ -169,6 +170,8 @@ function initialStates(): HassEntities {
     e("input_boolean.jotunland_wochenende", "off", { friendly_name: "Am Wochenende andere Heizzeiten" }),
     e("input_datetime.jotunland_wochenende_start", "08:00:00", { friendly_name: "Heizen ab (Wochenende)", has_date: false, has_time: true }),
     e("input_datetime.jotunland_wochenende_ende", "23:00:00", { friendly_name: "Absenken ab (Wochenende)", has_date: false, has_time: true }),
+    e(HOLIDAYS.wahl, HOLIDAY_OPTIONS[0], { friendly_name: "Feiertage wie Wochenende", options: HOLIDAY_OPTIONS }),
+    e(HOLIDAYS.liste, "", { friendly_name: "Jotunland Feiertage", tage: {} }),
 
     e("automation.jotunland_wallbox_pv_ueberschuss", "on", { id: "jotunland_wallbox_pv_ueberschuss", friendly_name: "Wallbox: PV-Überschussladen", last_triggered: now() }),
     e("automation.jotunland_heizzeiten", "on", { id: "jotunland_heizzeiten", friendly_name: "Heizung: Heizzeiten", last_triggered: lastRun("jotunland_heizzeiten") }),
@@ -228,6 +231,9 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
 
   /** Rechnet wie sensor.jotunland_heizplan im Paket und stellt, wo sich etwas ändert */
   heatPlan = () => {
+    const choice = states[HOLIDAYS.wahl].state;
+    if (states[HOLIDAYS.liste].state !== choice) set(HOLIDAYS.liste, choice, { tage: holidays(choice, new Date().getFullYear()) });
+    const list = holidaysOf(states);
     const span = (x: { start: string; ende: string }): Span => [states[x.start]?.state ?? "06:00:00", states[x.ende]?.state ?? "22:00:00"];
     const old = states["sensor.jotunland_heizplan"].attributes.plan as Record<string, PlanEntry>;
     const plan: Record<string, PlanEntry> = {};
@@ -236,10 +242,10 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
       if (mode === MANUAL) continue;
       const own = mode === OWN, ids = own ? planIdsOf(c) : HOUSE_IDS;
       const we = own ? weekendIdsOf(c) : HOUSE_WEEKEND;
-      const at = heatingAt(new Date(), span(ids), states[we.an]?.state === "on" ? span(we) : undefined);
+      const at = heatingAt(new Date(), span(ids), states[we.an]?.state === "on" ? span(we) : undefined, list);
       const [v, b] = at.span, komfort = at.komfort && states["input_boolean.jotunland_abwesend"].state === "off";
       const warm = num(ids.komfort), soll = komfort ? warm : num(ids.absenkung);
-      plan[c] = { soll, komfort, eigen: own, zeit: `${v.slice(0, 5)}–${b.slice(0, 5)}`, warm, seit: old[c]?.soll === soll ? old[c].seit : Date.now() / 1000 };
+      plan[c] = { soll, komfort, eigen: own, zeit: `${v.slice(0, 5)}–${b.slice(0, 5)}`, fest: at.fest, warm, seit: old[c]?.soll === soll ? old[c].seit : Date.now() / 1000 };
       if (old[c] && old[c].soll !== soll && states[c].state !== "off") set(c, undefined, { temperature: soll });
     }
     if (JSON.stringify(plan) !== JSON.stringify(old)) set("sensor.jotunland_heizplan", undefined, { plan });

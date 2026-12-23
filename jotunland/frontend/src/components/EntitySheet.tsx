@@ -311,7 +311,7 @@ function SystemSheet({ id }: { id: SystemId }) {
   );
 }
 
-export default function SheetHost() {
+export function SheetHost() {
   const t = sheetStore.use();
   // Link im Blatt angetippt → Blatt schließen, damit die Zielseite zu sehen ist
   useEffect(() => {

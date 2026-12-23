@@ -1,6 +1,6 @@
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Car, ChevronRight, Droplets, PencilLine, Play, Plus, ScrollText, SlidersHorizontal, Thermometer, TriangleAlert, Workflow, type LucideIcon } from "lucide-react";
-import { load } from "../load";
+import { PAGE, part } from "../components/part";
 import { useHass } from "../ha/HassContext";
 import { store, useEntityById, useStates } from "../ha/store";
 import { entitiesOf, ID_PREFIX, parse, suggestAlias, type Config, type Model } from "../automation";
@@ -15,8 +15,8 @@ import { name, nb, relTime, unavailable } from "../format";
 import { HOLIDAYS, HOUSE_WEEKEND } from "../roomPlan";
 import type { EntityInfo } from "../discovery";
 
-const Builder = lazy(() => load(() => import("./Builder")).then((m) => ({ default: m.Builder })));
-const Ideas = lazy(() => load(() => import("./Builder")).then((m) => ({ default: m.Ideas })));
+const Builder = part(() => import("./Builder").then((m) => m.Builder), PAGE);
+const Ideas = part(() => import("./Builder").then((m) => m.Ideas), <Skeleton h={200} />);
 
 const HELPER_DOMAINS = ["input_boolean", "input_number", "input_select", "input_datetime"];
 
@@ -107,7 +107,7 @@ function AutomationList({ list }: { list: EntityInfo[] }) {
             <span><b>{draft.model.alias || suggestAlias(draft.model, store.states) || "Angefangener Ablauf"}</b><small>angefangen, noch nicht gespeichert</small></span><ChevronRight size={18} />
           </a>
         )}
-        {own.length > 0 ? <ul className="rows">{own.map((a) => <AutomationRow key={a.id} id={a.id} m={models[a.id]} icon={Workflow} />)}</ul> : <Suspense fallback={<Skeleton h={200} />}><Ideas /></Suspense>}
+        {own.length > 0 ? <ul className="rows">{own.map((a) => <AutomationRow key={a.id} id={a.id} m={models[a.id]} icon={Workflow} />)}</ul> : <Ideas />}
       </Card>
       {(built.length > 0 || other.length > 0) && (
         <Card>
@@ -162,6 +162,8 @@ function Lists({ start }: { start: string }) {
   const { infos } = useHass();
   const [tab, setTab] = useState(start);
   useEffect(() => setTab(start), [start]);
+  // Von hier geht es meist in den Baukasten: schon vorholen
+  useEffect(() => void Builder.fetch().catch(() => undefined), []);
   const [scope, setScope] = useState("jotunland");
   useMinute();
   const lists = useMemo(() => {

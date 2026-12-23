@@ -1,26 +1,25 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Flame, History, House, Lightbulb, LoaderCircle, Menu, Settings, Workflow, X, Zap, type LucideIcon } from "lucide-react";
 import { dismissToast, HassProvider, useHass, useToasts } from "./ha/HassContext";
 import { reloadAll, servedViaIngress } from "./ha/connection";
-import { load, serverVersion } from "./load";
+import { serverVersion, wait } from "./load";
+import { PAGE, part } from "./components/part";
 import { AskHost, Guard, Skeleton } from "./components/ui";
 import { sheetStore } from "./components/sheets";
 import { Overview } from "./views/Overview";
 
-// Die Startseite ist sofort da, alles andere wird nachgeladen (und im Leerlauf schon vorgeholt)
-const loadHeating = () => load(() => import("./views/Heating"));
-const loadEnergy = () => load(() => import("./views/Energy"));
-const loadDevices = () => load(() => import("./views/Devices"));
-const loadSheets = () => load(() => import("./components/EntitySheet"));
-const Heating = lazy(() => loadHeating().then((m) => ({ default: m.Heating })));
-const Energy = lazy(() => loadEnergy().then((m) => ({ default: m.Energy })));
-const Devices = lazy(() => loadDevices().then((m) => ({ default: m.Devices })));
-const Automations = lazy(() => load(() => import("./views/Automations")).then((m) => ({ default: m.Automations })));
-const Setup = lazy(() => load(() => import("./views/Setup")).then((m) => ({ default: m.Setup })));
-const HistoryView = lazy(() => load(() => import("./views/History")).then((m) => ({ default: m.History })));
-const More = lazy(() => load(() => import("./views/More")).then((m) => ({ default: m.More })));
-const Connect = lazy(() => load(() => import("./views/Connect")).then((m) => ({ default: m.Connect })));
-const SheetHost = lazy(loadSheets);
+// Die Startseite ist sofort da, alles andere kommt nach
+const Heating = part(() => import("./views/Heating").then((m) => m.Heating), PAGE);
+const Energy = part(() => import("./views/Energy").then((m) => m.Energy), PAGE);
+const Devices = part(() => import("./views/Devices").then((m) => m.Devices), PAGE);
+const Automations = part(() => import("./views/Automations").then((m) => m.Automations), PAGE);
+const Setup = part(() => import("./views/Setup").then((m) => m.Setup), PAGE);
+const HistoryView = part(() => import("./views/History").then((m) => m.History), PAGE);
+const More = part(() => import("./views/More").then((m) => m.More), PAGE);
+const Connect = part(() => import("./views/Connect").then((m) => m.Connect));
+const SheetHost = part(() => import("./components/EntitySheet").then((m) => m.SheetHost));
+/** Wird vorgeholt, sobald die Startseite steht: Dann ist beim ersten Antippen alles sofort da */
+const SOON = [SheetHost, Heating, Energy, Devices, More, HistoryView, Automations];
 
 interface Route {
   path: string;
@@ -112,8 +111,7 @@ function Loading({ error, onEdit }: { error?: string; onEdit?: () => void }) {
 }
 
 function Sheets() {
-  // erst laden, wenn das erste Blatt aufgeht
-  return sheetStore.use() ? <Suspense fallback={null}><SheetHost /></Suspense> : null;
+  return sheetStore.use() ? <SheetHost /> : null;
 }
 
 function Shell() {
@@ -135,11 +133,20 @@ function Shell() {
   }, [status]);
   useEffect(() => {
     if (!ready) return;
-    const t = window.setTimeout(() => void Promise.allSettled([loadHeating(), loadEnergy(), loadDevices(), loadSheets()]), 1200);
-    return () => window.clearTimeout(t);
+    let stop = false;
+    void (async () => {
+      await wait(700);
+      // Einzeln und mit Pausen, damit das Bedienen nicht darauf wartet
+      for (const p of SOON) {
+        if (stop) return;
+        await p.fetch().catch(() => undefined);
+        await wait(60);
+      }
+    })();
+    return () => void (stop = true);
   }, [ready]);
 
-  if (!viaAddon && (status === "setup" || status === "error" || editConn)) return <Suspense fallback={null}><Connect /></Suspense>;
+  if (!viaAddon && (status === "setup" || status === "error" || editConn)) return <Connect />;
   if (viaAddon && status === "error")
     return (
       <div className="connect">
@@ -188,11 +195,7 @@ function Shell() {
           </div>
         )}
         {ready ? (
-          <Guard key={current.path} name={current.label}>
-            <Suspense fallback={<div className="view"><Skeleton h={44} className="skeleton-title" /><Skeleton h={260} /></div>}>
-              <View sub={sub} />
-            </Suspense>
-          </Guard>
+          <Guard key={current.path} name={current.label}><View sub={sub} /></Guard>
         ) : (
           <Loading error={error} onEdit={viaAddon ? undefined : () => setEditConn(true)} />
         )}

@@ -1,11 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { HassEntities } from "home-assistant-js-websocket";
 import { Play, Plus, X } from "lucide-react";
 import { useEntity, useHass } from "../ha/HassContext";
 import { store, useStates } from "../ha/store";
 import { balance, headline, useEnergy } from "../energy";
 import type { Moment } from "../lapse";
-import { load } from "../load";
+import { part } from "./part";
 import { fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, QUIET_W, unavailable, watts } from "../format";
 import { CROP, H, PARTS, W } from "../stage/shape";
 import { linkOf } from "./feedback";
@@ -15,7 +15,7 @@ import { haptic, Roll, Skeleton, Tip, tipDone, type Tone } from "./ui";
 import { HouseScene, isNight, useScene, useView, type View } from "./HouseScene";
 import { MotionHint } from "./Motion";
 
-const Timelapse = lazy(() => load(() => import("./Timelapse")).then((m) => ({ default: m.Timelapse })));
+const Timelapse = part(() => import("./Timelapse").then((m) => m.Timelapse), <Skeleton h={124} />);
 
 /** Die eine Aussage zur Energie – groß über dem Haus */
 function EnergyHeadline({ then }: { then?: Moment }) {
@@ -352,7 +352,7 @@ export function HouseCard({ wide }: { wide: boolean }) {
     <section className="card hero" data-sky={view.sky.phase} data-grey={clouds > 3 || rain > 0 || snow > 0 || fog || undefined} data-lapse={lapse || undefined} data-theme={isNight(view) ? "dark" : undefined}>
       {wide ? <House view={view} pins={pins} action={play}><EnergyHeadline then={then} /></House> : <><EnergyHeadline then={then} />{play}<HouseTap view={view} pins={pins} /></>}
       <MotionHint />
-      {lapse && <Suspense fallback={<Skeleton h={124} />}><Timelapse read={(s) => [scene(s), pinsOf(s)]} show={setShown} onClose={close} /></Suspense>}
+      {lapse && <Timelapse read={(s) => [scene(s), pinsOf(s)]} show={setShown} onClose={close} />}
     </section>
   );
 }

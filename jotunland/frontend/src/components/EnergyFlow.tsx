@@ -87,7 +87,7 @@ function Circle({ n, i, parts, onPoint }: { n: Node; i: number; parts?: { from: 
         }
       }}
     >
-      <g className="fl-pop" style={{ animationDelay: `${i * 55}ms` }}>
+      <g className="fl-in" style={{ animationDelay: `${i * 70}ms` }}>
         <circle className="fl-disc" r={R} />
         {parts?.map((p) => {
           const at = start;

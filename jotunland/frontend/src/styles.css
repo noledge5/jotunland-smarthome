@@ -580,8 +580,8 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .flow { display: block; width: 100%; }
 .flow + * ~ .flow { position: absolute; inset: 0; }
 
-.fl-pop { animation: fl-pop 0.5s var(--ease) backwards; }
-@keyframes fl-pop { from { opacity: 0; transform: scale(0.7); } }
+/* Nur einblenden: Wüchsen die Kreise, setzte der Browser ihre Beschriftung bei jedem Bild neu */
+.fl-in { animation: fade 0.5s var(--ease) backwards; }
 .fl-disc { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.5; transition: fill 0.5s, stroke 0.5s; }
 .fl-node.on .fl-disc { fill: var(--t-soft); stroke: var(--t); stroke-width: 2; }
 .fl-node svg { color: var(--muted); transition: color 0.5s; }

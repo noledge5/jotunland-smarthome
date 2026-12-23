@@ -30,7 +30,7 @@ function reloadOnce(): boolean {
   return true;
 }
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Teil der Oberfläche nachladen. Ist der Server weg (Add-on startet neu, Handy ohne Netz), warten statt neu zu

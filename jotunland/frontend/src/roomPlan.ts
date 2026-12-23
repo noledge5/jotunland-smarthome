@@ -17,6 +17,13 @@ export const HOUSE_IDS = {
   start: "input_datetime.jotunland_heizen_start",
   ende: "input_datetime.jotunland_heizen_ende",
 };
+/** Samstag und Sonntag; gilt nur, wenn „an“ eingeschaltet ist */
+export const HOUSE_WEEKEND = {
+  an: "input_boolean.jotunland_wochenende",
+  start: "input_datetime.jotunland_wochenende_start",
+  ende: "input_datetime.jotunland_wochenende_ende",
+};
+export type WeekendIds = typeof HOUSE_WEEKEND;
 export type PlanValue = keyof typeof HOUSE_IDS;
 
 export function planIdsOf(climate: string): Record<PlanValue | "modus", string> {
@@ -30,6 +37,15 @@ export function planIdsOf(climate: string): Record<PlanValue | "modus", string> 
   };
 }
 
+export function weekendIdsOf(climate: string): WeekendIds {
+  const o = climate.split(".")[1];
+  return {
+    an: `input_boolean.jotunland_raum_wochenende_${o}`,
+    start: `input_datetime.jotunland_raum_wochenende_start_${o}`,
+    ende: `input_datetime.jotunland_raum_wochenende_ende_${o}`,
+  };
+}
+
 export const PLAN_LABEL: Record<PlanValue, string> = { komfort: "Komforttemperatur", absenkung: "Absenktemperatur", start: "Heizen ab", ende: "Absenken ab" };
 
 export const modeOf = (s: HassEntities, climate: string): string => {
@@ -37,19 +53,96 @@ export const modeOf = (s: HassEntities, climate: string): string => {
   return m && MODES.includes(m) ? m : HOUSE;
 };
 
+const TIME = { has_date: false, has_time: true };
+export interface NewHelper {
+  id: string;
+  title: string;
+  create: Record<string, unknown>;
+}
+
 /** Welche Helfer für diese Art noch fehlen, samt Anfrage an Home Assistant. Der Name ergibt dort die ID. */
 export function missingHelpers(s: HassEntities, climate: string, label: string, mode: string) {
   const ids = planIdsOf(climate);
   const number = { min: 5, max: 30, step: 0.5, unit_of_measurement: "°C", mode: "slider" };
-  const time = { has_date: false, has_time: true };
-  const all: { id: string; title: string; create: Record<string, unknown> }[] = [
+  const all: NewHelper[] = [
     { id: ids.komfort, title: `${label}: ${PLAN_LABEL.komfort}`, create: { ...number, icon: "mdi:sofa" } },
     { id: ids.absenkung, title: `${label}: ${PLAN_LABEL.absenkung}`, create: { ...number, icon: "mdi:weather-night" } },
-    { id: ids.start, title: `${label}: ${PLAN_LABEL.start}`, create: time },
-    { id: ids.ende, title: `${label}: ${PLAN_LABEL.ende}`, create: time },
+    { id: ids.start, title: `${label}: ${PLAN_LABEL.start}`, create: TIME },
+    { id: ids.ende, title: `${label}: ${PLAN_LABEL.ende}`, create: TIME },
     { id: ids.modus, title: `${label}: Heizplan`, create: { options: MODES, icon: "mdi:calendar-clock" } },
   ];
   return all.filter((h) => !s[h.id] && (mode === OWN || h.id === ids.modus));
+}
+
+/** Helfer für eigene Wochenendzeiten eines Heizkörpers, der Schalter zuletzt */
+export function missingWeekend(s: HassEntities, climate: string, label: string): NewHelper[] {
+  const ids = weekendIdsOf(climate);
+  return [
+    { id: ids.start, title: `${label}: ${PLAN_LABEL.start} (Wochenende)`, create: TIME },
+    { id: ids.ende, title: `${label}: ${PLAN_LABEL.ende} (Wochenende)`, create: TIME },
+    { id: ids.an, title: `${label}: Am Wochenende andere Heizzeiten`, create: { icon: "mdi:calendar-weekend" } },
+  ].filter((h) => !s[h.id]);
+}
+
+const minute = (t: string) => t.slice(0, 5);
+/** „21,5 °C von 06:00 bis 22:00 Uhr, am Wochenende 08:00 bis 23:00 Uhr, sonst 18 °C“ */
+export function houseText(s: HassEntities, temp: (n: number) => string): string {
+  const we = s[HOUSE_WEEKEND.an]?.state === "on" ? [s[HOUSE_WEEKEND.start]?.state, s[HOUSE_WEEKEND.ende]?.state] : [];
+  const weekend = we.length && we.every((t) => t?.includes(":")) ? `, am Wochenende ${minute(we[0])} bis ${minute(we[1])} Uhr` : "";
+  return `${temp(Number(houseValue(s, "komfort")))} von ${minute(String(houseValue(s, "start")))} bis ${minute(String(houseValue(s, "ende")))} Uhr${weekend}, sonst ${temp(Number(houseValue(s, "absenkung")))}`;
+}
+
+export type Span = [from: string, to: string];
+export const isWeekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
+/** Gilt gerade Komfort, und nach welcher Heizzeit? Rechnet wie sensor.jotunland_heizplan im Paket:
+ *  Eine Heizzeit gehört zu dem Tag, an dem sie beginnt – Freitag bis 1 Uhr läuft auch am Samstag bis 1 Uhr. */
+export function heatingAt(d: Date, week: Span, weekend?: Span): { komfort: boolean; span: Span } {
+  const t = d.toTimeString().slice(0, 8);
+  const of = (x: Date) => (weekend && isWeekend(x) ? weekend : week);
+  const today = of(d), before = of(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
+  if (before[0] > before[1] && t < before[1]) return { komfort: true, span: before };
+  return { komfort: today[0] === today[1] || (today[0] <= t && (t < today[1] || today[0] > today[1])), span: today };
+}
+
+/** Nächster Wechsel zwischen Komfort und Absenkung; keiner, wenn es immer gleich bleibt */
+export function nextChange(d: Date, week: Span, weekend?: Span): { at: Date; komfort: boolean } | undefined {
+  const now = heatingAt(d, week, weekend).komfort;
+  const times = [...new Set(["00:00:00", ...week, ...(weekend ?? [])])].sort();
+  for (let day = 0; day <= 7; day++)
+    for (const t of times) {
+      const [h, m, s] = t.split(":").map(Number);
+      const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() + day, h, m, s || 0);
+      if (at > d && heatingAt(at, week, weekend).komfort !== now) return { at, komfort: !now };
+    }
+}
+
+/** Was der Heizplan für diesen Heizkörper (ohne Angabe: fürs Haus) als Nächstes tut */
+export function comingUp(s: HassEntities, d: Date, climate?: string): { at: Date; komfort: boolean; soll: number } | undefined {
+  const mode = climate ? modeOf(s, climate) : HOUSE;
+  if (mode === MANUAL || !s[PLAN_SENSOR] || s["input_boolean.jotunland_abwesend"]?.state === "on" || s["input_boolean.jotunland_sommerbetrieb"]?.state === "on") return;
+  const own = mode === OWN, ids = own ? planIdsOf(climate!) : HOUSE_IDS, we = own ? weekendIdsOf(climate!) : HOUSE_WEEKEND;
+  const span = (x: { start: string; ende: string }): Span | undefined => {
+    const v: Span = [s[x.start]?.state ?? "", s[x.ende]?.state ?? ""];
+    return v.every((t) => t.includes(":")) ? v : undefined;
+  };
+  const week = span(ids);
+  const next = week && nextChange(d, week, s[we.an]?.state === "on" ? span(we) : undefined);
+  const soll = next && Number(s[next.komfort ? ids.komfort : ids.absenkung]?.state);
+  return next && Number.isFinite(soll) ? { ...next, soll: soll! } : undefined;
+}
+
+/** „um 22:00 Uhr“, „morgen um 06:00 Uhr“, „Samstag um 08:00 Uhr“ */
+export function whenText(at: Date, now: Date): string {
+  const days = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
+  const day = days === 0 ? "" : days === 1 ? "morgen " : `${at.toLocaleDateString("de-DE", { weekday: "long" })} `;
+  return `${day}um ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")} Uhr`;
+}
+
+export const BOOST = "script.jotunland_heizung_boost";
+/** Bis wann „Heizung Boost 1 h“ noch läuft */
+export function boostUntil(s: HassEntities): Date | undefined {
+  const b = s[BOOST], t = Date.parse(String(b?.attributes.last_triggered));
+  return b?.state === "on" && t ? new Date(t + 3_600_000) : undefined;
 }
 
 /** Startwerte: was bisher fürs Haus galt */

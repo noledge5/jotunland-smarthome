@@ -5,7 +5,7 @@ import { QUIET_W, useEnergy } from "../energy";
 import type { Tone } from "./ui";
 import { openEntity, openSystem } from "./sheets";
 
-const R = 41;
+const R = 46;
 const HUB = { x: 180, y: 160 };
 
 interface Node {
@@ -56,9 +56,9 @@ function Circle({ n }: { n: Node }) {
     >
       <circle className="fl-disc" r={R} />
       {n.ring !== undefined && <circle className="fl-ring" r={R} strokeDasharray={`${(n.ring / 100) * len} ${len}`} transform="rotate(-90)" />}
-      <Icon x={-9} y={-31} width={18} height={18} />
+      <Icon x={-9} y={-33} width={18} height={18} />
       <text className="fl-value" y={6}>{fmtPower(n.value)}</text>
-      <text className="fl-label" y={21}>{n.label}</text>
+      <text className="fl-label" y={23}>{n.label}</text>
     </g>
   );
 }
@@ -74,26 +74,26 @@ export function EnergyFlow() {
   const water = !!mapping["acthor.power"], car = !!mapping["wallbox.power"];
 
   const nodes: Node[] = [
-    { key: "pv", x: 180, y: 46, icon: Sun, tone: "sun", value: n.pv, label: "Solar", onClick: open("energy.pv_power") },
+    { key: "pv", x: 180, y: 49, icon: Sun, tone: "sun", value: n.pv, label: "Solar", onClick: open("energy.pv_power") },
     { key: "grid", x: 50, y: 160, icon: UtilityPole, tone: "grid", value: abs(n.grid), label: Math.abs(grid) < QUIET_W ? "Netz" : grid > 0 ? "Netzbezug" : "Einspeisung", onClick: open("energy.grid") },
     { key: "house", x: 310, y: 160, icon: Home, tone: "house", value: n.house, label: "Haus" },
   ];
   if (withBattery)
     nodes.push({
-      key: "battery", x: 180, y: 274, icon: BatteryMedium, tone: "battery", value: abs(n.battery), ring: soc, onClick: () => openSystem("battery"),
+      key: "battery", x: 180, y: 272, icon: BatteryMedium, tone: "battery", value: abs(n.battery), ring: soc, onClick: () => openSystem("battery"),
       label: [Math.abs(bat) < QUIET_W ? (soc === undefined ? "Batterie" : "") : bat > 0 ? "entlädt" : "lädt", soc !== undefined && `${fmtNum(soc, 0)} %`].filter(Boolean).join(" · "),
     });
-  if (water) nodes.push({ key: "water", x: 310, y: 46, icon: Droplets, tone: "water", value: n.acthor, label: "Warmwasser", onClick: () => openSystem("acthor") });
-  if (car) nodes.push({ key: "car", x: 310, y: 274, icon: Car, tone: "car", value: n.wallbox, label: "Wallbox", onClick: () => openSystem("wallbox") });
+  if (water) nodes.push({ key: "water", x: 310, y: 49, icon: Droplets, tone: "water", value: n.acthor, label: "Warmwasser", onClick: () => openSystem("acthor") });
+  if (car) nodes.push({ key: "car", x: 310, y: 272, icon: Car, tone: "car", value: n.wallbox, label: "Wallbox", onClick: () => openSystem("wallbox") });
 
   return (
     <svg className="flow" viewBox="0 0 360 324" role="group" aria-label="Energiefluss">
-      <Line d={`M180 ${46 + R} V${HUB.y}`} w={n.pv ?? 0} tone="sun" />
+      <Line d={`M180 ${49 + R} V${HUB.y}`} w={n.pv ?? 0} tone="sun" />
       <Line d={`M${50 + R} 160 H${HUB.x}`} w={grid} tone="grid" reverse={grid < 0} />
-      {withBattery && <Line d={`M180 ${274 - R} V${HUB.y}`} w={bat} tone="battery" reverse={bat < 0} />}
+      {withBattery && <Line d={`M180 ${272 - R} V${HUB.y}`} w={bat} tone="battery" reverse={bat < 0} />}
       <Line d={`M${HUB.x} 160 H${310 - R}`} w={n.consumption ?? 0} tone="house" />
-      {water && <Line d={`M310 ${160 - R} V${46 + R}`} w={n.acthor ?? 0} tone="water" />}
-      {car && <Line d={`M310 ${160 + R} V${274 - R}`} w={n.wallbox ?? 0} tone="car" />}
+      {water && <Line d={`M310 ${160 - R} V${49 + R}`} w={n.acthor ?? 0} tone="water" />}
+      {car && <Line d={`M310 ${160 + R} V${272 - R}`} w={n.wallbox ?? 0} tone="car" />}
       <circle className="fl-hub" cx={HUB.x} cy={HUB.y} r={5} />
       {nodes.map((x) => <Circle key={x.key} n={x} />)}
     </svg>

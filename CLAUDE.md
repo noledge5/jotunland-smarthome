@@ -39,7 +39,11 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
                                 (jotunland_raumfuehler_<device_id>). Zigbee2MQTT nennt die Auswahl je nach Version
                                 internal/external oder local_/remote_temperature – immer über `options` wählen
     src/roomPlan.ts, components/RoomPlan   Heizplan je Heizkörper: Helfer jotunland_raum_…_<thermostat>, von der
-                                Oberfläche angelegt. sensor.jotunland_heizplan (Paket) rechnet daraus, was gilt
+                                Oberfläche angelegt. sensor.jotunland_heizplan (Paket) rechnet daraus, was gilt.
+                                Wochenende: Helfer …_wochenende_…; eine Heizzeit gehört zu dem Tag, an dem sie beginnt
+    src/load.ts                 Teile nachladen (import() immer über load()): wartet, wenn der Server weg ist,
+                                lädt nur neu, wenn er eine neue Version ausliefert
+    src/favorites.ts, components/Favorites   Lieblingsgeräte der Startseite, je HA-Benutzer (frontend/set_user_data)
     components/Dial, DayBand    Drehregler und Tagesband; Ziehgesten nie mit dem Scrollen verwechseln (touch-action)
     src/tests/                  Unit-Tests (vitest)
     src/haPackage.ts            füllt Platzhalter im Paket mit den erkannten entity_ids

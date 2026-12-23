@@ -209,6 +209,7 @@ export function History() {
         <Card title="Ereignisse" sub="Automationen, Entscheidungen und was von Hand geändert wurde" icon={category === "alle" ? HistoryIcon : ListOrdered}>
           {error && <p className="hint bad">{error}</p>}
           {!loaded && !error ? <><Skeleton h={48} /><Skeleton h={48} /><Skeleton h={48} /></> : <EventList key={`${range}-${category}`} rows={shownRows} />}
+          {loaded && !shownRows.length && range === "heute" && <button type="button" className="btn small" onClick={() => setRange("gestern")}>Auch gestern zeigen</button>}
         </Card>
       </div>
     </div>

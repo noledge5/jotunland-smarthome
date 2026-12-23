@@ -3,8 +3,11 @@ import { BatteryMedium, Car, ChevronRight, CircleAlert, Droplets, Flame, Home, I
 import { useAlerts, type Alert } from "../alerts";
 import { INTERNAL_SCRIPT, useSetupState } from "../setup";
 import { useEntity, useHass, useDecisions } from "../ha/HassContext";
-import { useEntityById, useShape, useStates, store } from "../ha/store";
+import { automationById, useEntityById, useShape, useStates, store } from "../ha/store";
 import { ask, Card, Guard, haptic, Roll, type Tone } from "../components/ui";
+import { Favorites } from "../components/Favorites";
+import { LightsOff, useLightsOn } from "../components/controls";
+import { BOOST, boostUntil } from "../roomPlan";
 import { EnergyHeadline, House, HouseTap, useWeather } from "../components/House";
 import { StatusLine, useConfirm, useMinute, WAIT } from "../components/feedback";
 import { batteryState, useAcThorStatus, useWallbox } from "../components/systems";
@@ -168,11 +171,27 @@ const actionIcon = (id: string) => ACTION_ICON.find(([re]) => re.test(id))?.[1] 
 const ASK_FIRST = /alles_aus|verlassen/;
 
 function QuickActions() {
-  const { callService, notify } = useHass();
+  const { callService, notify, infos } = useHass();
+  useMinute();
+  const lights = useMemo(() => infos.filter((i) => i.domain === "light" && !i.meta?.hidden).map((i) => i.id), [infos]);
+  const lit = useLightsOn(lights).length > 0;
   const shape = useShape();
   const ids = useMemo(() => Object.keys(store.states).filter((id) => id.startsWith("script.jotunland_") && !INTERNAL_SCRIPT.test(id)), [shape]);
   const running = useStates((s) => ids.filter((id) => s[id]?.state === "on"));
-  if (!ids.length) return null;
+  const boost = useStates(boostUntil, (a, b) => a?.getTime() === b?.getTime());
+  if (!ids.length && !lit) return null;
+  /** Anhalten allein ließe die Heizkörper bis zum nächsten Wechsel zu warm: danach stellt der Heizplan sie zurück */
+  const stopBoost = async () => {
+    haptic();
+    try {
+      await callService("script", "turn_off", { entity_id: BOOST });
+      const plan = automationById(store.states, "jotunland_heizzeiten");
+      if (plan) await callService("automation", "trigger", { entity_id: plan.entity_id });
+      notify("Boost beendet, der Heizplan gilt wieder", "ok");
+    } catch {
+      /* den Fehler meldet callService */
+    }
+  };
   const start = async (id: string) => {
     const label = name(store.states[id]);
     if (ASK_FIRST.test(id) && !(await ask({ title: label, text: "Damit werden viele Geräte auf einmal geschaltet.", action: "Ausführen" }))) return;
@@ -183,9 +202,11 @@ function QuickActions() {
     <section>
       <h2 className="section-title">Schnellaktionen</h2>
       <div className="quick">
+        <LightsOff ids={lights} className="" />
         {ids.map((id) => {
           const Icon = actionIcon(id);
-          return <button key={id} type="button" className={`btn ${running.includes(id) ? "running" : ""}`} onClick={() => start(id)}><Icon size={18} /> {name(store.states[id])}</button>;
+          if (id === BOOST && boost) return <button key={id} type="button" className="btn running" onClick={stopBoost}><Icon size={18} /> <span>Boost beenden<small>noch {Math.max(1, Math.ceil((boost.getTime() - Date.now()) / 60_000))} min</small></span></button>;
+          return <button key={id} type="button" className={`btn ${running.includes(id) ? "running" : ""}`} onClick={() => start(id)}><Icon size={18} /> <span>{name(store.states[id])}</span></button>;
         })}
       </div>
     </section>
@@ -205,9 +226,10 @@ export function Overview() {
           {part("Messwerte", <Metrics />)}
         </div>
         <div className="home-side">
+          {part("Favoriten", <Favorites />)}
           {part("Räume", <Rooms />)}
-          {part("Regelungen", <Regelungen />)}
           {part("Schnellaktionen", <QuickActions />)}
+          {part("Regelungen", <Regelungen />)}
         </div>
       </div>
     </div>

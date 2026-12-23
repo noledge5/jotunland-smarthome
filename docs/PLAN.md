@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 22.12.2026 · Add-on 1.4.0 · Paket-Version 10
+Stand: 22.12.2026 · Add-on 1.5.0 · Paket-Version 11
 
 ## Stand heute
 
@@ -66,13 +66,21 @@ Entscheidungen dazu:
 - Die Helfer je Heizkörper legt die Oberfläche an, das Paket liest sie über den Namen der climate-Entität.
   Deshalb ändert „Neues Gerät“ die ID eines Thermostats mit eigenem Heizplan nicht. Wird sie in Home Assistant
   von Hand geändert, gilt wieder der Plan fürs Haus.
-- Geplant wird mit einem Zeitfenster pro Tag, gleich für alle Wochentage. Offen: Wochenende getrennt.
+- Geplant wird mit einem Zeitfenster pro Tag.
 
 ## Erledigt mit 1.4.0: Taster und Fernbedienungen
 
 - Auslöser sind die Geräte-Auslöser von Home Assistant, nicht die Entitäten: Zigbee2MQTT 2 legt für Taster ohne
   Zusatzeinstellung keine an. Auch ZHA, Hue und Shelly nutzen diese Form; geprüft ist nur Zigbee2MQTT (nachgebaut).
 - Im Haus gibt es laut Geräteliste noch keinen Taster.
+
+## Erledigt mit 1.5.0: Heizzeiten am Wochenende
+
+- Zwei Gruppen, Mo – Fr und Sa + So. Feiertage zählen als normaler Wochentag.
+- Eine Heizzeit gehört zu dem Tag, an dem sie beginnt. Dieselbe Regel steht dreimal: im Paket für den Heizplan und
+  für `binary_sensor.jotunland_heizzeit`, in der Oberfläche (`heatingAt` in `roomPlan.ts`) für „was als Nächstes kommt“ und die Demo.
+- Boost beenden heißt: Skript anhalten **und** `jotunland_heizzeiten` auslösen, sonst bleibt es bis zum nächsten
+  Wechsel zu warm. Favoriten liegen je HA-Benutzer in den Benutzerdaten (`jotunland_favoriten`).
 
 ## Merkzettel
 

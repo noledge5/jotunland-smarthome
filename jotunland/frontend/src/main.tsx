@@ -14,19 +14,6 @@ window.addEventListener("unhandledrejection", (ev) => {
   if ((ev.reason as { gemeldet?: boolean } | undefined)?.gemeldet) ev.preventDefault();
 });
 
-// Nach einem Update des Add-ons fehlen einer noch offenen Seite die alten Dateien → einmal neu laden
-window.addEventListener("vite:preloadError", (ev) => {
-  const KEY = "jotunland.neugeladen";
-  try {
-    if (Date.now() - Number(sessionStorage.getItem(KEY) ?? 0) < 60_000) return;
-    sessionStorage.setItem(KEY, String(Date.now()));
-  } catch {
-    return;
-  }
-  ev.preventDefault();
-  window.location.reload();
-});
-
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

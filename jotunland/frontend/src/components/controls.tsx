@@ -541,7 +541,7 @@ export function DevicePanel({ id }: { id: string }) {
 export const useLightsOn = (ids: string[]) => useStates((s) => ids.filter((id) => id.startsWith("light.") && s[id]?.state === "on"));
 
 /** Lichter eines Raums aus, mit „Rückgängig“ und der Helligkeit von vorher */
-export function LightsOff({ ids }: { ids: string[] }) {
+export function LightsOff({ ids, className = "small" }: { ids: string[]; className?: string }) {
   const { callService, notify } = useHass();
   const lights = useLightsOn(ids);
   if (!lights.length) return null;
@@ -560,7 +560,7 @@ export function LightsOff({ ids }: { ids: string[] }) {
       },
     });
   };
-  return <button type="button" className="btn small" onClick={off}><LightbulbOff size={14} /> {lights.length === 1 ? "Licht aus" : `${lights.length} Lichter aus`}</button>;
+  return <button type="button" className={`btn ${className}`} onClick={off}><LightbulbOff size={className ? 14 : 18} /> {lights.length === 1 ? "Licht aus" : `${lights.length} Lichter aus`}</button>;
 }
 
 /** Aktueller Zustand einer Entität als Text – zeichnet nur sich selbst neu */

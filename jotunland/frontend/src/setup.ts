@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { load } from "./load";
 import { useHass } from "./ha/HassContext";
 import { store, useEntityById, useStates } from "./ha/store";
 import { suggestDevices, type DeviceSuggestion } from "./discovery";
@@ -25,7 +26,7 @@ export function usePackageModule(): PackageModule | undefined {
     if (loaded) return setMod(loaded);
     let stop = false;
     const t = window.setTimeout(() => {
-      import("./haPackage").then(
+      load(() => import("./haPackage")).then(
         (m) => {
           loaded = m;
           if (!stop) setMod(m);
@@ -88,7 +89,7 @@ export function useSetupActions() {
   };
 
   const applyDefaults = async () => {
-    const { HELPER_DEFAULTS } = await import("./haPackage");
+    const { HELPER_DEFAULTS } = await load(() => import("./haPackage"));
     for (const [id, value] of Object.entries(HELPER_DEFAULTS)) {
       if (!needsDefault(store.states[id])) continue;
       if (id.startsWith("input_datetime.")) await callService("input_datetime", "set_datetime", { entity_id: id, time: value });

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
-from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
+from aiohttp import ClientSession, ClientTimeout, WSCloseCode, WSMsgType, web
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 LOG = logging.getLogger("jotunland")
@@ -61,6 +61,8 @@ DEFAULTS: dict[str, float | str] = {
     "input_number.jotunland_batterie_vorrang": 90,
     "input_datetime.jotunland_heizen_start": "06:00:00",
     "input_datetime.jotunland_heizen_ende": "22:00:00",
+    "input_datetime.jotunland_wochenende_start": "08:00:00",
+    "input_datetime.jotunland_wochenende_ende": "23:00:00",
 }
 
 
@@ -695,6 +697,15 @@ async def automation(request: web.Request) -> web.Response:
     return web.json_response(data)
 
 
+SOCKETS: set[web.WebSocketResponse] = set()
+
+
+async def close_sockets(_app: web.Application) -> None:
+    """Beim Stoppen offene Oberflächen gleich trennen: aiohttp wartet sonst bis zu 60 s auf sie, Home Assistant
+    bricht das Add-on vorher hart ab. Die Oberfläche verbindet sich danach von selbst neu."""
+    await asyncio.gather(*(ws.close(code=WSCloseCode.GOING_AWAY, message=b"Neustart") for ws in list(SOCKETS)), return_exceptions=True)
+
+
 async def websocket_proxy(request: web.Request) -> web.WebSocketResponse:
     """WebSocket zur Oberfläche ↔ WebSocket zu Home Assistant.
 
@@ -704,6 +715,7 @@ async def websocket_proxy(request: web.Request) -> web.WebSocketResponse:
     client = web.WebSocketResponse(max_msg_size=0, heartbeat=50)
     await client.prepare(request)
     session = ClientSession()
+    SOCKETS.add(client)
     try:
         async with session.ws_connect(CORE_WS, max_msg_size=0, heartbeat=50) as upstream:
             hello = await upstream.receive_json(timeout=15)
@@ -737,6 +749,7 @@ async def websocket_proxy(request: web.Request) -> web.WebSocketResponse:
     except Exception as err:  # noqa: BLE001 – HA startet neu o. Ä.; die Oberfläche verbindet sich neu
         LOG.info("WebSocket beendet: %s", err)
     finally:
+        SOCKETS.discard(client)
         await session.close()
         if not client.closed:
             await client.close()
@@ -784,6 +797,7 @@ def make_app() -> web.Application:
         app.router.add_static("/assets", WWW / "assets")
 
     app.on_response_prepare.append(cache_headers)
+    app.on_shutdown.append(close_sockets)
 
     async def start_background(app_: web.Application):
         app_["defaults"] = asyncio.create_task(defaults_loop(app_))

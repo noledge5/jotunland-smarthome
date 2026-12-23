@@ -1,6 +1,6 @@
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import type { Mapping, RoomConfig } from "./config";
-import type { EntityInfo } from "./discovery";
+import { norm, type EntityInfo } from "./discovery";
 import { balance } from "./energy";
 import { num, unavailable } from "./format";
 
@@ -92,30 +92,33 @@ const DOOR = /haust(ü|ue)r|eingang|front ?door/i;
 /** Welches Fenster zeigt welchen Raum? Erst die beheizten Räume, dann alle übrigen mit Licht oder Fensterkontakt. */
 export function planPanes(rooms: RoomConfig[], infos: EntityInfo[]): PanePlan {
   const areaOf = new Map(infos.map((i) => [i.id, i.meta?.area_id ?? ""]));
-  const list: PanePlan["panes"] = [], byArea = new Map<string, PanePlan["panes"][number]>();
-  const paneOf = (area: string) => {
-    const known = byArea.get(area);
-    if (known) return known;
+  const list: PanePlan["panes"] = [], known = new Map<string, PanePlan["panes"][number]>();
+  const paneOf = (room: string) => {
+    let pane = known.get(room);
+    if (pane) return pane;
     // mehr Räume als Fenster: zusammenlegen statt weglassen
-    const pane = list.length < PANES ? { climates: [], contacts: [], lights: [] } : list[byArea.size % PANES];
-    if (!list.includes(pane)) list.push(pane);
-    byArea.set(area, pane);
+    if (list.length < PANES) list.push((pane = { climates: [], contacts: [], lights: [] }));
+    else pane = list[known.size % PANES];
+    known.set(room, pane);
     return pane;
   };
+  const keyOf = (r: RoomConfig) => areaOf.get(r.climate) || r.climate;
   for (const r of rooms) {
-    // Thermostate ohne Raum bekommen je ein eigenes Fenster
-    const pane = paneOf(areaOf.get(r.climate) || r.climate);
+    const pane = paneOf(keyOf(r));
     pane.climates.push(r.climate);
     if (r.window) pane.contacts.push(r.window);
   }
+  const placed = new Set(rooms.map((r) => r.window));
   let door: string | undefined;
   for (const i of infos) {
-    if (i.meta?.hidden) continue;
     const contact = i.domain === "binary_sensor" && CONTACT.includes(i.deviceClass);
+    if (i.meta?.hidden || placed.has(i.id) || (!contact && i.domain !== "light")) continue;
     if (contact && DOOR.test(i.name)) door ??= i.id;
-    else if (contact || i.domain === "light") {
-      const pane = paneOf(areaOf.get(i.id)!), ids = contact ? pane.contacts : pane.lights;
-      if (!ids.includes(i.id)) ids.push(i.id);
+    else {
+      // In Home Assistant keinem Raum zugeordnet: „Fenster Schlafzimmer“ gehört trotzdem zum Schlafzimmer
+      const named = rooms.find((r) => norm(i.name).includes(norm(r.name)));
+      const pane = paneOf(areaOf.get(i.id) || (named ? keyOf(named) : ""));
+      (contact ? pane.contacts : pane.lights).push(i.id);
     }
   }
   return { panes: list, door };

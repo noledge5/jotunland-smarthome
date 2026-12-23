@@ -115,7 +115,7 @@ export function headline(n: EnergyNumbers): Headline | null {
       sub: [toBattery >= QUIET_W && `${fmtPower(toBattery)} in die Batterie`, toGrid >= QUIET_W && `${fmtPower(toGrid)} ins Netz`].filter(Boolean).join(" · "),
     };
   if (bat >= QUIET_W) return { tone: "battery", label: "Aus der Batterie", value: fmtPower(bat), sub: "Das Haus braucht gerade kein Netz" };
-  return { tone: "sun", label: "Selbst versorgt", value: fmtPower(n.consumption), sub: "Der ganze Verbrauch kommt gerade vom Dach" };
+  return { tone: "sun", label: "Selbst versorgt", value: fmtPower(n.consumption), sub: "Der ganze Verbrauch kommt vom Dach" };
 }
 
 /* --------------------------------------------------------------- Verlauf ---- */

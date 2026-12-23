@@ -1,26 +1,32 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { Plus, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import type { HassEntities } from "home-assistant-js-websocket";
+import { Play, Plus, X } from "lucide-react";
 import { useEntity, useHass } from "../ha/HassContext";
 import { store, useStates } from "../ha/store";
 import { balance, headline, QUIET_W, useEnergy } from "../energy";
+import type { Moment } from "../lapse";
+import { load } from "../load";
 import { fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, unavailable, watts } from "../format";
 import { linkOf } from "./feedback";
 import { acThorRoles } from "./systems";
 import { openEntity, openRoom, openSystem, type SheetTarget } from "./sheets";
-import { haptic, Roll, Tip, tipDone, type Tone } from "./ui";
+import { haptic, Roll, Skeleton, Tip, tipDone, type Tone } from "./ui";
 import { CROP, H, PARTS, W } from "./houseArt";
-import { HouseScene, isNight, useView, type View } from "./HouseScene";
+import { HouseScene, isNight, useScene, useView, type View } from "./HouseScene";
 import { useOnScreen, useScale } from "./motion";
 import { Stream } from "./Stream";
 
+const Timelapse = lazy(() => load(() => import("./Timelapse")).then((m) => ({ default: m.Timelapse })));
+
 /** Die eine Aussage zur Energie – groß über dem Haus */
-export function EnergyHeadline() {
-  const h = headline(useEnergy());
+function EnergyHeadline({ then }: { then?: Moment }) {
+  const { mapping } = useHass();
+  const now = useEnergy(), h = headline(then ? balance(then.states, mapping) : now);
   if (!h) return null;
   return (
     <a className="headline" data-tone={h.tone} href="#/energie">
       <span>{h.label}</span>
-      <b><Roll text={h.value} /></b>
+      <b>{then ? h.value : <Roll text={h.value} />}</b>
       <small>{h.sub}</small>
     </a>
   );
@@ -44,8 +50,8 @@ const DEFAULT_AT: Record<string, [number, number]> = {
 
 const samePins = (a: Pin[], b: Pin[]) => a.length === b.length && a.every((p, i) => p.id === b[i].id && p.name === b[i].name && p.value === b[i].value);
 
-/** Alle Werte, die es im Haus wirklich gibt – nie Beispielwerte. */
-function usePins(): Pin[] {
+/** Liest alle Werte, die es im Haus wirklich gibt – nie Beispielwerte. */
+function usePinReader() {
   const { mapping, rooms, infos, meta } = useHass();
   const thor = useMemo(() => acThorRoles(infos), [infos]);
   // Raumfühler (Zigbee benennt sie …_temperature / …_humidity), Strompreis und Wetter: nur einmal suchen
@@ -61,7 +67,7 @@ function usePins(): Pin[] {
     };
   }, [infos, rooms]);
 
-  return useStates((s) => {
+  return useCallback((s: HassEntities) => {
     const n = balance(s, mapping);
     const slot = (k: string) => (mapping[k] ? s[mapping[k]!] : undefined);
     const kw = (w?: number) => fmtPower(w === undefined ? undefined : Math.abs(w));
@@ -114,7 +120,7 @@ function usePins(): Pin[] {
       if (s[id] && !unavailable(s[id])) pins.push({ id, name: label, value: fmtState(s[id]), target: entity(id) });
     }
     return pins;
-  }, samePins);
+  }, [mapping, rooms, meta, thor, found]);
 }
 
 const openTarget = (t: SheetTarget) => (t.kind === "entity" ? openEntity(t.id) : t.kind === "room" ? openRoom(t.climate) : openSystem(t.id));
@@ -132,8 +138,7 @@ const ZONES: [string, string, number, number, number, number][] = [
 
 /** Hausbild auf dem Handy: ohne Schilder, dafür öffnet jedes Bauteil seine Bedienung.
     Dieselben Blätter öffnen die Messwerte darunter – deshalb hier für Vorleseprogramme und Tastatur stumm. */
-export function HouseTap({ view }: { view: View }) {
-  const pins = usePins();
+function HouseTap({ view, pins }: { view: View; pins: Pin[] }) {
   const go = (id: string) => {
     haptic();
     tipDone("haus");
@@ -209,8 +214,7 @@ function Links({ links, run }: { links: { id: string; tone: Tone; w: number; d: 
 }
 
 /** Haus mit frei platzierbaren Schildern (großer Bildschirm). Antippen öffnet die Bedienung. */
-export function House({ view, children }: { view: View; children?: ReactNode }) {
-  const pins = usePins();
+function House({ view, pins, action, children }: { view: View; pins: Pin[]; /** Knopf neben „Schilder anordnen“ */ action: ReactNode; children?: ReactNode }) {
   const { layout, save, reset } = useLayout(pins);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Layout | null>(null); // während des Ziehens
@@ -287,6 +291,7 @@ export function House({ view, children }: { view: View; children?: ReactNode }) 
       <div className="house-top">
         {children}
         <div className="btn-row">
+          {!editing && action}
           {editing && <button type="button" className="btn small" onClick={reset}>Zurücksetzen</button>}
           <button type="button" className={`btn small ${editing ? "primary" : ""}`} onClick={() => setEditing(!editing)}>{editing ? "Fertig" : "Schilder anordnen"}</button>
         </div>
@@ -334,11 +339,32 @@ export function House({ view, children }: { view: View; children?: ReactNode }) 
 
 /** Die große Karte der Startseite: Himmel über der ganzen Karte, nachts in Nachtfarben */
 export function HouseCard({ wide }: { wide: boolean }) {
-  const view = useView();
+  const scene = useScene(), pinsOf = usePinReader();
+  const [lapse, setLapse] = useState(false), [shown, setShown] = useState<Moment>();
+  // Der letzte Schritt kann noch eintreffen, nachdem der Zeitraffer schon zu ist – dann gilt trotzdem jetzt
+  const then = lapse ? shown : undefined;
+  const view = useView(scene, then), now = useStates(pinsOf, samePins);
+  const pins = useMemo(() => (then ? pinsOf(then.states) : now), [then, now, pinsOf]);
+  const opener = useRef<HTMLButtonElement>(null);
+  const open = () => {
+    haptic();
+    setShown(undefined);
+    setLapse(true);
+  };
+  const close = () => {
+    setLapse(false);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+  const play = !lapse && (
+    <button ref={opener} type="button" className="btn small lapse-open" title="Die letzten 24 Stunden abspielen" onClick={open}>
+      <Play size={16} /> {wide ? "Zeitraffer" : <span aria-label="Die letzten 24 Stunden abspielen">24 h</span>}
+    </button>
+  );
   const { clouds, rain, snow, fog } = view.scene.weather;
   return (
-    <section className="card hero" data-sky={view.sky.phase} data-grey={clouds > 3 || rain > 0 || snow > 0 || fog || undefined} data-theme={isNight(view) ? "dark" : undefined}>
-      {wide ? <House view={view}><EnergyHeadline /></House> : <><EnergyHeadline /><HouseTap view={view} /></>}
+    <section className="card hero" data-sky={view.sky.phase} data-grey={clouds > 3 || rain > 0 || snow > 0 || fog || undefined} data-lapse={lapse || undefined} data-theme={isNight(view) ? "dark" : undefined}>
+      {wide ? <House view={view} pins={pins} action={play}><EnergyHeadline then={then} /></House> : <><EnergyHeadline then={then} />{play}<HouseTap view={view} pins={pins} /></>}
+      {lapse && <Suspense fallback={<Skeleton h={124} />}><Timelapse read={(s) => [scene(s), pinsOf(s)]} show={setShown} onClose={close} /></Suspense>}
     </section>
   );
 }

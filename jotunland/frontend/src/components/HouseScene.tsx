@@ -1,7 +1,9 @@
 import { memo, useCallback, useMemo, type CSSProperties } from "react";
+import type { HassEntities } from "home-assistant-js-websocket";
 import { useHass } from "../ha/HassContext";
 import { store, useStates } from "../ha/store";
 import { QUIET_W } from "../energy";
+import type { Moment } from "../lapse";
 import { festive, moonPhase, planPanes, sceneOf, seasonOf, skyAt, type Scene, type Sky } from "../scene";
 import { useMinute } from "./feedback";
 import { Building, CELL_AT, CELL_HULLS, CHIMNEY, CROP, FLAME, H, LIGHTS, PANE_AT, PANE_POINTS, PANEL_PATH, TANK, Tree, W, WIRES } from "./houseArt";
@@ -19,14 +21,20 @@ export interface View {
 
 const same = (a: Scene, b: Scene) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Haus und Himmel, wie sie gerade sind */
-export function useView(): View {
+/** Liest aus den Zuständen, was das Haus zeigt */
+export function useScene() {
   const { mapping, rooms, infos } = useHass();
   const plan = useMemo(() => planPanes(rooms, infos), [rooms, infos]);
   const weather = useMemo(() => infos.find((i) => i.domain === "weather")?.id, [infos]);
-  const scene = useStates(useCallback((s) => sceneOf(s, mapping, plan, weather), [mapping, plan, weather]), same);
+  return useCallback((s: HassEntities) => sceneOf(s, mapping, plan, weather), [mapping, plan, weather]);
+}
+
+/** Haus und Himmel, wie sie gerade sind – im Zeitraffer, wie sie damals waren */
+export function useView(read: (s: HassEntities) => Scene, then?: Moment): View {
+  const live = useStates(read, same);
   useMinute();
-  const at = Math.floor(Date.now() / 60_000) * 60_000;
+  const at = then?.at ?? Math.floor(Date.now() / 60_000) * 60_000;
+  const scene = useMemo(() => (then ? read(then.states) : live), [then, live, read]);
   return useMemo(() => ({ scene, at, sky: skyAt(at, store.states["sun.sun"]) }), [scene, at]);
 }
 

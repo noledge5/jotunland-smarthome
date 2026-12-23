@@ -66,6 +66,16 @@ describe("Fenster am Haus", () => {
       ],
     });
   });
+  it("ordnet nach dem Namen zu, was in Home Assistant keinen Raum hat, und zeigt nichts doppelt", () => {
+    const list = [
+      info("climate.trv"), info("binary_sensor.trv", undefined, { deviceClass: "window", name: "Kontakt 7" }), info("light.schlafen", undefined, { name: "Licht Schlafzimmer" }),
+      info("light.irgendwo", undefined, { name: "Lampe" }), info("binary_sensor.keller", undefined, { deviceClass: "window", name: "Kellerfenster" }),
+    ];
+    expect(planPanes([{ name: "Schlafzimmer", climate: "climate.trv", window: "binary_sensor.trv" }], list).panes).toEqual([
+      { climates: ["climate.trv"], contacts: ["binary_sensor.trv"], lights: ["light.schlafen"] },
+      { climates: [], contacts: ["binary_sensor.keller"], lights: ["light.irgendwo"] },
+    ]);
+  });
   it("lässt bei vielen Räumen keinen weg", () => {
     const many = Array.from({ length: 10 }, (_, i) => info(`light.l${i}`, `raum${i}`));
     const plan = planPanes([], many);

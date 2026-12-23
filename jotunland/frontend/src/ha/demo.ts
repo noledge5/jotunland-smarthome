@@ -635,6 +635,9 @@ const pvToday = (t: number) => {
   return simDay(day).slice(0, Math.floor((t - day) / STEP_MS)).reduce((sum, x) => sum + x.pv / 12_000, 0);
 };
 
+/** Auto unterwegs: morgens kurz weg, nachmittags noch einmal */
+const carAway = (h: number) => (h > 7.6 && h < 9.4) || (h > 15.2 && h < 17.8);
+
 const FIELD: Record<string, (x: Sim) => number> = {
   "sensor.envoy_122301_current_power_production": (x) => x.pv,
   "sensor.envoy_122301_current_net_power_consumption": (x) => x.grid,
@@ -682,6 +685,8 @@ type Point = { s: string; lu: number; a?: Record<string, unknown> };
 const ROUTINE: Record<string, (h: number, d: number) => string> = {
   "zone.home": (h, d) => (d % 7 === 2 || d % 7 === 3 || h < 7.9 || h > 17.6 ? "2" : h > 15.8 ? "1" : "0"),
   "sun.sun": (h) => (h > RISE && h < SET ? "above_horizon" : "below_horizon"),
+  "weather.forecast_home": (h) => (h < 5 ? "clear-night" : h < 8 ? "fog" : h < 11 ? "partlycloudy" : h < 15.5 ? "sunny" : h < 18 ? "cloudy" : h < 20.5 ? "rainy" : "clear-night"),
+  "sensor.froeling_kesselzustand": (h) => (h > 5 && h < 8.4 || h > 17 && h < 21.6 ? "Heizen" : "Betriebsbereit"),
   "switch.kaffeemaschine": (h) => (h > 6.6 && h < 6.9 ? "on" : "off"),
   "sensor.kaffeemaschine_leistung": (h) => (h > 6.6 && h < 6.75 ? "1240" : h > 6.6 && h < 6.9 ? "38" : "0"),
   "binary_sensor.flur_bewegung": (h, d) => ((h > 6.4 && h < 8 || h > 16.5 && h < 23.2) && rand(d * 31 + Math.floor(h * 4)) > 0.5 && h * 4 % 1 < 0.34 ? "on" : "off"),
@@ -706,13 +711,15 @@ function demoHistory(start: number, ids: string[], states: HassEntities) {
     for (let t = start - (start % STEP_MS); t <= now; t += STEP_MS) {
       const h = (t - dayStart(t)) / 3_600_000;
       const wave = Math.sin(((h - 9) / 24) * 2 * Math.PI) + 0.25 * rand(seed + t / STEP_MS);
-      if (ROUTINE[id]) add(t, ROUTINE[id](h, Math.floor(dayStart(t) / DAY_MS)));
+      if (id === "sensor.wallbox_status") add(t, simAt(t).wallbox > 0 ? "Lädt" : carAway(h) ? "Bereit" : "Angesteckt");
+      else if (ROUTINE[id]) add(t, ROUTINE[id](h, Math.floor(dayStart(t) / DAY_MS)));
       else if (FIELD[id]) add(t, String(Math.round(FIELD[id](simAt(t)))));
       else if (e.attributes.device_class === "temperature") add(t, (value + wave * (/kessel|puffer|thor/.test(id) ? 5 : 0.8)).toFixed(1));
       else if (e.attributes.device_class === "humidity") add(t, String(Math.round(value + wave * 4)));
       else if (id.startsWith("climate.")) {
         const target = h >= 6 && h < 22 ? Number(e.attributes.temperature) : 18;
-        add(t, e.state, { ...e.attributes, temperature: target, current_temperature: Math.round((Number(e.attributes.current_temperature) + wave * 0.9 - 0.5) * 10) / 10 });
+        const room = Math.round((Number(e.attributes.current_temperature) + wave * 0.9 - 0.5) * 10) / 10;
+        add(t, e.state, { ...e.attributes, temperature: target, current_temperature: room, hvac_action: e.state === "off" ? "off" : room < target ? "heating" : "idle" });
       } else if (e.attributes.device_class === "window") add(t, h > 7.2 && h < 7.5 ? "on" : "off");
       else if (id.startsWith("light.")) add(t, h > 17.5 + (seed % 3) && h < 22.6 ? "on" : "off");
     }

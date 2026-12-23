@@ -6,6 +6,7 @@ import type { Area, DeviceInfo, EntityMeta, RegEntity } from "./types";
 import { EMPTY_CONFIG, loadConfig, resolveMapping, resolveRooms, type JotunConfig, type Mapping, type MappingSource, type RoomConfig } from "../config";
 import { buildInfos, type EntityInfo } from "../discovery";
 import { EntityFeed, type EntityEvent } from "./entities";
+import { load } from "../load";
 import { createStore, deviceNames, onReset, store, useEntityById, useShape } from "./store";
 
 export type Status = "setup" | "connecting" | "connected" | "reconnecting" | "error";
@@ -270,7 +271,8 @@ export function HassProvider({ children }: { children: ReactNode }) {
     const checkRunning = async (c: Connection) => {
       window.clearTimeout(startTimer);
       const state = await c.sendMessagePromise<{ state?: string }>({ type: "get_config" }).then((x) => x.state, () => undefined);
-      if (cancelled || !state || !c.connected) return;
+      if (cancelled || !c.connected) return;
+      // Keine Auskunft heißt „läuft“: Sonst wartete der Assistent ewig
       const up = state !== "NOT_RUNNING" && state !== "STARTING";
       setRunning(up);
       if (!up) startTimer = window.setTimeout(() => void checkRunning(c), 3000);
@@ -279,7 +281,7 @@ export function HassProvider({ children }: { children: ReactNode }) {
     if (!tries.current) setError(undefined); // bei Wiederholung den letzten Fehler stehen lassen
 
     if (settings.mode === "demo") {
-      import("./demo").then(({ startDemo }) => {
+      load(() => import("./demo")).then(({ startDemo }) => {
         if (cancelled) return;
         demo.current = startDemo((s) => {
           latest = () => s;

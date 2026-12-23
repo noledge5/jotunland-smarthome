@@ -10,6 +10,8 @@
 
 **Zeitraffer** – die letzten 24 Stunden im Hausbild, abgespielt oder von Hand durchfahren. Zeigt nur, was wirklich aufgezeichnet wurde.
 
+**Bewegung** – was sich im Bild von selbst bewegt: Stromfluss, Himmel, Wetter, Übergänge. „Automatisch“ richtet sich nach dem Gerät. Steht sie still, muss das Bild trotzdem alles sagen: Pfeile zeigen dann, wohin der Strom fließt.
+
 **Stellschraube** – ein Wert, mit dem der Mensch eine Regelung beeinflusst (Modus, Handleistung, Temperaturgrenze, Batterie-Vorrang). Eine Stellschraube ist nicht das Gerät selbst.
 
 **Entscheidung** – was eine Regelung gerade tut und warum, in einem kurzen Satz (z. B. „Speicher voll (Messwert 60 °C) → 0 W“). Jede Regelung meldet ihre Entscheidungen.
@@ -18,7 +20,9 @@
 
 **Rückmeldung** – das Gerät selbst zeigt, dass es einen Befehl umsetzt (die Leistung steigt, das Laden beginnt, der Sollwert steht im Thermostat). Dass eine Stellschraube gespeichert ist, ist noch keine Rückmeldung.
 
-**Heizplan** – was für einen Heizkörper gilt: Komforttemperatur in der Heizzeit, sonst Absenktemperatur. Arten: „Wie das Haus“, „Eigene Werte“, „Nur von Hand“. Samstag und Sonntag können eigene Heizzeiten haben.
+**Heizplan** – was für einen Heizkörper gilt: Komforttemperatur in der Heizzeit, sonst Absenktemperatur. Arten: „Wie das Haus“, „Eigene Werte“, „Nur von Hand“. Samstag, Sonntag und Feiertage können eigene Heizzeiten haben.
+
+**Feiertag** – ein gesetzlicher Feiertag im gewählten Bundesland, ohne Auswahl ein bundesweiter. Zählt im Heizplan wie Samstag und Sonntag, sobald das Wochenende eigene Heizzeiten hat. Heiligabend und Silvester sind keine.
 
 **Raumfühler** – ein Thermometer im Raum, nach dem ein Heizkörperthermostat regelt, statt nach seinem eingebauten Fühler am Heizkörper.
 

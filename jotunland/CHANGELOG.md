@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.6.0
+Lebendes Hausbild, animierter Energiefluss, Zeitraffer und ein neuer Baukasten (Paket-Version bleibt 11 – keine
+Neuinstallation nötig)
+
+**Haus**
+- **Das Hausbild zeigt, was wirklich los ist**: Sonne und Mond ziehen nach Uhrzeit, Wolken, Regen, Schnee und Wind
+  kommen vom Wetter in Home Assistant. Nachts wird die ganze Karte dunkel, auch im hellen Design
+- Batterie und Warmwasserspeicher stehen so hoch wie ihr Messwert. Beim Laden steigt Licht auf, beim Heizen Blasen
+- Jedes Fenster gehört zu einem Raum: Es glüht, wenn dort geheizt wird, leuchtet bei Licht und klappt auf, wenn der
+  Fensterkontakt offen meldet. Das Auto fährt herein, sobald es angesteckt ist; der Schornstein raucht, wenn der
+  Kessel brennt
+- **Zeitraffer** (Knopf „24 h“, am Rechner „Zeitraffer“): spielt die letzten 24 Stunden mit den echten Werten ab.
+  Auf der Sonnenkurve darunter fährst du mit dem Finger an jede Stelle des Tages
+- Himmel antippen öffnet das Wetter. Die Schilder am Haus gibt es erst ab 1280 Pixeln Breite (vorher 1080), weil sie
+  auf Tablets übereinander standen. Darunter tippst du die Bauteile direkt an
+
+**Energie**
+- **Energiefluss mit Herkunft**: Der Strom wandert von der Quelle zum Ziel, schneller und dicker bei mehr Leistung.
+  Der Ring ums Haus und die Zeile darunter sagen, wie viel gerade von Dach, Batterie und Netz kommt
+- Zahlen laufen zum neuen Wert, statt zu springen
+
+**Baukasten**
+- **Vorlagen führen Schritt für Schritt** durch alles, was fehlt. Es stehen nur welche da, für die es Geräte im Haus gibt
+- **Rückblick**: zeigt schon vor dem Speichern, wann der Ablauf in den letzten sieben Tagen gelaufen wäre. Eine
+  Schwelle ziehst du direkt auf dem echten Verlauf
+- Mehrere Geräte je Schritt, „Eines genügt“, „Warten, bis …“, „Höchstens alle …“, Kommen und Gehen, Platzhalter in
+  Meldungen ([Gerät], [Wert], [Uhrzeit])
+- **Letzte Läufe** mit Grund, wenn eine Bedingung den Ablauf aufgehalten hat. Schritte ausprobieren und am Griff
+  verschieben
+- Hinweise auf Denkfehler, bevor gespeichert wird; fehlt später ein Gerät, warnt die Liste
+- Entwürfe überstehen das Neuladen, Löschen lässt sich zurücknehmen
+- Die Zurück-Taste am Handy schließt Blätter Schritt für Schritt, statt die Seite zu verlassen
+
+**Außerdem**
+- Neues Gerät: Vorschläge führen direkt in den Baukasten, schon mit dem Gerät gefüllt
+- Bewegung läuft auf der Grafikkarte und nur, solange sie zu sehen ist. Wer „Bewegung reduzieren“ eingestellt hat,
+  sieht ein ruhiges Bild
+
 ## 1.5.0
 Eigene Heizzeiten am Wochenende (Paket-Version 11 – nach dem Update einmal Einrichtung → „Aktualisieren“,
 sonst fehlt der Schalter)

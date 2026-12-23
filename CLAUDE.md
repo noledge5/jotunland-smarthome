@@ -27,9 +27,20 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
                                 (useEntityById, useStates); nie alle Zustände in den Kontext legen
     src/energy.ts, history.ts   Energiebilanz und -statistik, Läufe, Logbuch
     src/components/             ui (Grundbausteine), controls (Geräte), systems (Batterie, Wallbox, AC THOR,
-                                Kessel), charts, sheets/EntitySheet (Blätter), houseArt (Hausbild)
+                                Kessel), charts, sheets/EntitySheet (Blätter)
+    src/scene.ts                was das Hausbild zeigt, aus echten Zuständen gerechnet (Himmel, Wetter, Fenster je Raum).
+                                components/houseArt zeichnet, Sky ist der Himmel, HouseScene setzt alles zusammen,
+                                House bringt Schilder und Tippflächen. Fehlt ein Wert, bleibt das Bauteil ruhig
+    src/lapse.ts, components/Timelapse   Zeitraffer: lädt genau die Entitäten, die das Bild liest (readIds), und
+                                rechnet die Szene mit den Zuständen von damals (statesAt)
+    components/motion, Stream   Bewegung: nur transform/opacity auf eigenen HTML-Ebenen, nie laufende SVG-Attribute wie
+                                stroke-dashoffset (kostet Akku). Ohne Animation muss das Bild auch stimmen
     src/automation.ts           Baukasten: Modell ↔ HA-Automation (build/parse). parse gibt null, sobald etwas nicht
                                 vollständig darstellbar ist – sonst ginge beim Speichern etwas verloren
+    src/recipes.ts, drafts.ts   Vorlagen (nur für vorhandene Geräte), angefangene Abläufe (überstehen Neuladen)
+    src/simulate.ts, past.ts    Rückblick: spielt das Modell auf dem echten Verlauf durch. live.ts sagt, was gerade gilt
+    components/steps, fields, EntityPicker, Threshold, Lookback, Runs, Sortable   Blätter und Bausteine des Baukastens
+    src/backButton.ts           Zurück-Taste schließt Blätter Schritt für Schritt
     src/zigbee.ts               Anlernen über Zigbee2MQTT (MQTT-Integration von HA), Name, Raum und IDs
     src/views/Builder, NewDevice; components/steps   Seiten dazu; gespeichert wird über den Add-on-Server
                                 (/jotunland/automation/<id> → automations.yaml, ID-Präfix jotunland_eigen_)
@@ -44,7 +55,7 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     src/load.ts                 Teile nachladen (import() immer über load()): wartet, wenn der Server weg ist,
                                 lädt nur neu, wenn er eine neue Version ausliefert
     src/favorites.ts, components/Favorites   Lieblingsgeräte der Startseite, je HA-Benutzer (frontend/set_user_data)
-    components/Dial, DayBand    Drehregler und Tagesband; Ziehgesten nie mit dem Scrollen verwechseln (touch-action)
+    components/Dial, Band       Drehregler und Tagesband (DayBand = fürs Heizprogramm); Ziehgesten nie mit dem Scrollen verwechseln (touch-action)
     src/tests/                  Unit-Tests (vitest)
     src/haPackage.ts            füllt Platzhalter im Paket mit den erkannten entity_ids
   homeassistant/packages/jotunland.yaml   Vorlage mit Platzhaltern sensor.anpassen_… –

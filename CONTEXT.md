@@ -4,6 +4,12 @@
 
 **Hausregel** – eine Regelung, die nur für dieses Haus gilt. Gegenstück: die allgemeine Vorlage, die für jedes Haus passt.
 
+**Ablauf** – eine Automation, die der Mensch im Baukasten selbst gebaut hat: Wenn (Auslöser) → Nur wenn (Bedingungen) → Dann (Schritte). Eine Regelung bringt Jotunland mit, ein Ablauf gehört dem Menschen.
+
+**Rückblick** – wann ein Ablauf in den letzten sieben Tagen gelaufen wäre, gerechnet aus den echten Werten. Schaltet nichts.
+
+**Zeitraffer** – die letzten 24 Stunden im Hausbild, abgespielt oder von Hand durchfahren. Zeigt nur, was wirklich aufgezeichnet wurde.
+
 **Stellschraube** – ein Wert, mit dem der Mensch eine Regelung beeinflusst (Modus, Handleistung, Temperaturgrenze, Batterie-Vorrang). Eine Stellschraube ist nicht das Gerät selbst.
 
 **Entscheidung** – was eine Regelung gerade tut und warum, in einem kurzen Satz (z. B. „Speicher voll (Messwert 60 °C) → 0 W“). Jede Regelung meldet ihre Entscheidungen.

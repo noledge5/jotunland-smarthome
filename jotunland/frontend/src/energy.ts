@@ -3,7 +3,7 @@ import type { HassEntities } from "home-assistant-js-websocket";
 import type { Mapping } from "./config";
 import { useHass } from "./ha/HassContext";
 import { useStates } from "./ha/store";
-import { fmtPower, num, watts } from "./format";
+import { fmtPower, num, QUIET_W, watts } from "./format";
 import { addDays } from "./history";
 
 /* ------------------------------------------------------------------ Jetzt ---- */
@@ -49,9 +49,6 @@ export function useEnergy(): EnergyNumbers {
   const { mapping } = useHass();
   return useStates((s) => balance(s, mapping));
 }
-
-/** unter dieser Leistung gilt ein Weg als ruhig (Messrauschen) */
-export const QUIET_W = 50;
 
 /** Wer gerade wen versorgt, in Watt */
 export interface Flows {

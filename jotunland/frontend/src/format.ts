@@ -27,6 +27,9 @@ export function watts(e?: HassEntity): number | undefined {
   return u === "kW" ? v * 1000 : u === "MW" ? v * 1e6 : v;
 }
 
+/** unter dieser Leistung gilt ein Weg als ruhig (Messrauschen) */
+export const QUIET_W = 50;
+
 export function fmtPower(w?: number): string {
   if (w === undefined) return "–";
   // ab 999,5 W würde sonst "1.000 W" neben "1,0 kW" stehen

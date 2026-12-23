@@ -1,20 +1,19 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { HassEntities } from "home-assistant-js-websocket";
 import { Play, Plus, X } from "lucide-react";
 import { useEntity, useHass } from "../ha/HassContext";
 import { store, useStates } from "../ha/store";
-import { balance, headline, QUIET_W, useEnergy } from "../energy";
+import { balance, headline, useEnergy } from "../energy";
 import type { Moment } from "../lapse";
 import { load } from "../load";
-import { fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, unavailable, watts } from "../format";
+import { fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, QUIET_W, unavailable, watts } from "../format";
+import { CROP, H, PARTS, W } from "../stage/shape";
 import { linkOf } from "./feedback";
 import { acThorRoles } from "./systems";
 import { openEntity, openRoom, openSystem, type SheetTarget } from "./sheets";
 import { haptic, Roll, Skeleton, Tip, tipDone, type Tone } from "./ui";
-import { CROP, H, PARTS, W } from "./houseArt";
 import { HouseScene, isNight, useScene, useView, type View } from "./HouseScene";
-import { useOnScreen, useScale } from "./motion";
-import { Stream } from "./Stream";
+import { MotionHint } from "./Motion";
 
 const Timelapse = lazy(() => load(() => import("./Timelapse")).then((m) => ({ default: m.Timelapse })));
 
@@ -202,17 +201,6 @@ function useLayout(pins: Pin[]) {
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-/** Leitungen zu verschobenen Schildern */
-function Links({ links, run }: { links: { id: string; tone: Tone; w: number; d: string }[]; run: boolean }) {
-  const [ref, scale] = useScale<HTMLDivElement>(W);
-  return (
-    <div ref={ref} className="house-links" aria-hidden="true" style={{ "--s": scale } as CSSProperties}>
-      <svg className="house-art" viewBox={`0 0 ${W} ${H}`}>{links.map((l) => <path key={l.id} className="wire" d={l.d} />)}</svg>
-      {scale > 0 && <div className="layer">{links.map((l) => <Stream key={l.id} d={l.d} w={l.w} tone={l.tone} run={run} gap={26} size={7} />)}</div>}
-    </div>
-  );
-}
-
 /** Haus mit frei platzierbaren Schildern (großer Bildschirm). Antippen öffnet die Bedienung. */
 function House({ view, pins, action, children }: { view: View; pins: Pin[]; /** Knopf neben „Schilder anordnen“ */ action: ReactNode; children?: ReactNode }) {
   const { layout, save, reset } = useLayout(pins);
@@ -234,9 +222,9 @@ function House({ view, pins, action, children }: { view: View; pins: Pin[]; /** 
     const s = shown[id], d = DEFAULT_AT[id];
     if (!s || (s[0] === d[0] && s[1] === d[1])) return [];
     const pin = `${((s[0] * W) / 100).toFixed(1)},${((s[1] * H) / 100).toFixed(1)}`;
-    return [{ id, tone, w: Math.abs(w), d: toPin ? `M${PARTS[id]}L${pin}` : `M${pin}L${PARTS[id]}` }];
+    return [{ key: `link:${id}`, tone, w: Math.abs(w), d: toPin ? `M${PARTS[id]}L${pin}` : `M${pin}L${PARTS[id]}`, wire: true }];
   });
-  const [stage, seen] = useOnScreen<HTMLDivElement>();
+  const known = JSON.stringify(links), wires = useMemo(() => links, [known]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pos = (e: PointerEvent) => {
     const r = art.current!.getBoundingClientRect();
@@ -296,9 +284,8 @@ function House({ view, pins, action, children }: { view: View; pins: Pin[]; /** 
           <button type="button" className={`btn small ${editing ? "primary" : ""}`} onClick={() => setEditing(!editing)}>{editing ? "Fertig" : "Schilder anordnen"}</button>
         </div>
       </div>
-      <div ref={stage} className="house-stage">
-        <div ref={art}><HouseScene view={view} /></div>
-        {links.length > 0 && <Links links={links} run={seen} />}
+      <div className="house-stage">
+        <div ref={art}><HouseScene view={view} links={wires} /></div>
         <ul className="house-pins">
           {placed.map((p) => (
             <li
@@ -364,6 +351,7 @@ export function HouseCard({ wide }: { wide: boolean }) {
   return (
     <section className="card hero" data-sky={view.sky.phase} data-grey={clouds > 3 || rain > 0 || snow > 0 || fog || undefined} data-lapse={lapse || undefined} data-theme={isNight(view) ? "dark" : undefined}>
       {wide ? <House view={view} pins={pins} action={play}><EnergyHeadline then={then} /></House> : <><EnergyHeadline then={then} />{play}<HouseTap view={view} pins={pins} /></>}
+      <MotionHint />
       {lapse && <Suspense fallback={<Skeleton h={124} />}><Timelapse read={(s) => [scene(s), pinsOf(s)]} show={setShown} onClose={close} /></Suspense>}
     </section>
   );

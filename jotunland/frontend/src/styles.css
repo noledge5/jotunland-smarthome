@@ -43,7 +43,7 @@
   --art-snow: #f3f8fb;
   --art-smoke: #c3c5bd;
   --art-cloud: #fbfdfd;  --art-cloud-line: #b9cbd6;  --art-cloud-dark: #d3dce1;
-  --art-star: #f4e3a8;   --art-fog: rgba(232, 238, 241, 0.92);
+  --art-star: #f4e3a8;   --art-rain: #7ba7c7;   --art-flake: #b4c8d7;   --art-fog: rgba(232, 238, 241, 0.92);
   --sky: #d2e7f5;        --sky-grey: #dbe2e5;       --sky-low: #f7d9bd;
   --dusk-glow: rgba(244, 152, 84, 0.42);
 
@@ -56,7 +56,6 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --font: "Hanken Grotesk Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --tabs: 64px;
-  --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 100' preserveAspectRatio='none'%3E%3Cpath d='M0 5q11.5-5 23 0t23 0V100H0z'/%3E%3C/svg%3E");
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
 }
@@ -144,9 +143,13 @@ small { font-size: 13px; }
 .muted { color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .rolls { white-space: pre; }
-.rolls > span { display: inline-block; }
-.rolls > .roll { animation: roll 0.34s var(--ease); }
+.rolls span { display: inline-block; }
+.roll { position: relative; }
+.roll > span { animation: roll 0.34s var(--ease); }
+/* die alte Ziffer rollt hinaus, während die neue kommt – sonst wäre dort kurz ein Loch */
+.roll > i { position: absolute; left: 0; font: inherit; color: inherit; opacity: 0; visibility: hidden; animation: unroll 0.34s var(--ease); }
 @keyframes roll { from { opacity: 0; transform: translateY(calc(var(--d) * 0.55em)); } }
+@keyframes unroll { from { opacity: 1; visibility: visible; transform: none; } to { opacity: 0; visibility: visible; transform: translateY(calc(var(--d) * -0.55em)); } }
 .pop { display: inline-grid; animation: pop-icon 0.36s var(--ease); }
 @keyframes pop-icon { from { transform: scale(0.6) rotate(-14deg); } 60% { transform: scale(1.12); } }
 b, .stat-value, .slider-value, time, table { font-variant-numeric: tabular-nums; }
@@ -352,7 +355,6 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .btn.lapse-open { color: var(--ink); }
 .hero > .lapse-open { position: absolute; top: 14px; right: 14px; z-index: 1; min-height: 44px; }
 .hero[data-lapse] { transition-duration: 0.5s; }
-.hero[data-lapse] :is(.sun, .moon) { transition: transform 0.16s linear, opacity 0.4s; }
 .hero[data-lapse] .house-art :is(.level, .panels, .part) { transition: none; }
 .hero[data-lapse] .headline small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lapse { display: grid; gap: 10px; padding: 8px 4px 6px; scroll-margin: 90px; animation: toast 0.3s var(--ease); }
@@ -409,9 +411,9 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .house-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .house-stage { position: relative; }
 /* Hauskarte: der Himmel gehört der ganzen Karte. Nachts gilt darin eine eigene Palette – auch bei hellem Design. */
-@property --sky-a { syntax: "<color>"; inherits: true; initial-value: transparent; }
-@property --sky-b { syntax: "<color>"; inherits: true; initial-value: transparent; }
-@property --glow { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --sky-a { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --sky-b { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --glow { syntax: "<color>"; inherits: false; initial-value: transparent; }
 .card.hero {
   --sky-a: var(--sky); --sky-b: var(--surface); --glow: transparent;
   color: var(--ink); transition: --sky-a 1.4s, --sky-b 1.4s, --glow 1.4s, color 0.6s;
@@ -431,14 +433,12 @@ details[open] > summary .chev { transform: rotate(90deg); }
 }
 
 .scene { position: relative; }
-/* Ebene in den Einheiten der Zeichnung: Was darauf liegt, sitzt genau auf ihren Linien */
-.layer { position: absolute; top: 0; left: 0; width: 0; height: 0; transform: scale(var(--s)) translate(var(--x, 0px), var(--y, 0px)); transform-origin: 0 0; pointer-events: none; }
-.layer > *, .layer svg, .layer i { position: absolute; }
-.layer svg { overflow: visible; }
-.scene.paused *, .flow-stage.paused * { animation-play-state: paused !important; }
-
+/* Zeichenfläche für alles, was sich bewegt (components/Stage) */
+.stage { position: absolute; inset: 0; pointer-events: none; }
+.stage canvas { display: block; width: 100%; height: 100%; }
+/* größer als das Hausbild, damit Wolken und Regen bis an den Rand der Karte ziehen */
+.stage.wide { inset: -14% -24px 0; }
 .house-art { display: block; position: relative; width: 100%; height: auto; }
-.house-links { position: absolute; inset: 0; pointer-events: none; }
 .house-art .part { fill: var(--surface); stroke: var(--art-line); stroke-width: 1.6; stroke-linejoin: round; transition: fill 0.6s; }
 .house-art .shade { fill: var(--art-shade); }
 .house-art .earth { fill: var(--art-earth); }
@@ -449,15 +449,11 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .house-art .door { fill: var(--art-roof-shade); }
 .house-art .leaf { fill: var(--art-leaf); }
 .house-art .leaf-shade { fill: var(--art-leaf-shade); }
-.house-art .gold { fill: var(--art-gold); }
-.house-art .gold-shade { fill: var(--art-gold-shade); }
-.house-art .bloom { fill: #f0b3c6; }
 .house-art[data-snow] .earth { fill: var(--art-snow); }
 .house-art .ink { fill: var(--art-line); }
 .house-art .stroke { fill: none; stroke: var(--art-line); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .house-art .thin { stroke-width: 1.2; }
 .house-art .wide { stroke-width: 4; }
-.house-art .twig { stroke-width: 2.4; }
 .house-art .wire { fill: none; stroke: var(--art-wire); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 
 .house-art .pane[data-open] .glass, .house-art .door.open { fill: var(--art-cave); }
@@ -475,64 +471,6 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .house-art [data-plugged="true"] .cable { opacity: 1; transition: opacity 0.5s 1.5s; }
 .house-art [data-plugged="false"] .car { transform: translate(-170px, -85px); opacity: 0; transition: transform 1.5s cubic-bezier(0.6, 0, 0.9, 0.6), opacity 0.5s 0.9s; }
 @starting-style { .house-art .level { transform: translateY(60px); } }
-
-.tree { width: 1px; height: 1px; transform-origin: 0 0; animation: sway 5s ease-in-out infinite alternate; }
-@keyframes sway { from { transform: rotate(calc(var(--sway) * -0.35)); } to { transform: rotate(var(--sway)); } }
-.sheen i { left: 240px; top: 50px; width: 80px; height: 240px; transform: skewX(-24deg); background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent); animation: sheen 7s ease-in-out infinite; }
-@keyframes sheen { from { transform: translateX(0) skewX(-24deg); } 34%, to { transform: translateX(400px) skewX(-24deg); } }
-.glow-panes { fill: #ffc49f; opacity: 0; animation: breathe 3.4s ease-in-out infinite; }
-@keyframes breathe { 50% { opacity: 0.6; } }
-.breeze { fill: none; stroke: var(--water); stroke-width: 2.6; stroke-linecap: round; animation: breeze 2.8s ease-in-out infinite; }
-@keyframes breeze { from { opacity: 0; transform: translate(12px, -6px); } 45% { opacity: 1; } to { opacity: 0; transform: translate(-10px, 5px); } }
-.charge i { width: 28px; height: 14px; background: linear-gradient(transparent, rgba(255, 255, 255, 0.7), transparent); opacity: 0; transform: skewY(26.6deg); animation: charge 1.8s ease-in-out infinite; }
-@keyframes charge { from { opacity: 0; transform: translateY(0) skewY(26.6deg); } 35%, 65% { opacity: 1; } to { opacity: 0; transform: translateY(-58px) skewY(26.6deg); } }
-.bubbles i { width: 5px; height: 5px; border-radius: 50%; background: #fff; opacity: 0.85; animation: bubble 2.1s ease-in infinite; }
-@keyframes bubble { from { opacity: 0; } 25% { opacity: 0.9; } to { opacity: 0; transform: translateY(-50px); } }
-.fire-glow { width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: radial-gradient(closest-side, var(--heat), transparent); animation: fire 0.7s ease-in-out infinite alternate; }
-@keyframes fire { from { opacity: 0.45; transform: scale(0.85); } }
-.smoke i { left: -8px; top: -9px; width: 16px; height: 16px; border-radius: 50%; background: var(--art-smoke); opacity: 0.4; filter: blur(1.5px); animation: puff 4.8s linear infinite; }
-.smoke i:nth-child(2) { transform: translate(6px, -16px); animation-delay: -1.2s; }
-.smoke i:nth-child(3) { transform: translate(14px, -34px); animation-delay: -2.4s; }
-.smoke i:nth-child(4) { transform: translate(22px, -52px); animation-delay: -3.6s; }
-@keyframes puff { from { opacity: 0; transform: translate(0, 4px) scale(0.5); } 12% { opacity: 0.8; } to { opacity: 0; transform: translate(var(--drift), -84px) scale(2.3); } }
-.fairy { fill: #ffcb52; filter: drop-shadow(0 0 4px #ffcb52); animation: twinkle 2.2s ease-in-out infinite; }
-.fairy + .fairy { animation-delay: -1.1s; }
-@keyframes twinkle { 50% { opacity: 0.35; } }
-
-.sun, .moon { transition: transform 1.2s linear, opacity 1.2s; }
-.sun i { left: -30px; top: -30px; width: 60px; height: 60px; border-radius: 50%; background: var(--sun); box-shadow: 0 0 36px 4px var(--sun-glow, rgba(240, 180, 60, 0.45)); transition: background 1s, opacity 1s; }
-.hero:is([data-sky="dusk"], [data-sky="dawn"]) .sun i { background: #e58534; }
-.rays { left: -60px; top: -60px; fill: none; stroke: var(--sun); stroke-width: 3.6; stroke-linecap: round; animation: turn 90s linear infinite; transition: opacity 1s; }
-@keyframes turn { to { transform: rotate(360deg); } }
-[data-cover] .rays { opacity: 0; }
-[data-cover] .sun i { opacity: 0.35; }
-.moon circle { fill: #2a3554; }
-.moon path { fill: #f6e3a4; }
-.stars { fill: var(--art-star); animation: twinkle 4.6s ease-in-out infinite; }
-.stars + .stars { animation-delay: -1.7s; animation-duration: 6.1s; }
-.stars + .stars + .stars { animation-delay: -3.9s; animation-duration: 5.3s; }
-.cloud { left: 0; fill: var(--art-cloud); stroke: var(--art-cloud-line); stroke-width: 1.6; stroke-linejoin: round; animation: drift 120s linear infinite; }
-.cloud.back { animation-direction: reverse; }
-[data-dark] .cloud { fill: var(--art-cloud-dark); }
-@keyframes drift { from { opacity: 0; transform: translateX(-130px); } 6%, 94% { opacity: 1; } to { opacity: 0; transform: translateX(990px); } }
-
-.drops, .fog { position: absolute; inset: -14% -24px 0; overflow: hidden; pointer-events: none; -webkit-mask: linear-gradient(transparent, #000 24%, #000 76%, transparent); mask: linear-gradient(transparent, #000 24%, #000 76%, transparent); }
-.drops i { position: absolute; inset: -240px -120px 0; }
-.rain { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='120'%3E%3Cpath d='M12 6l-5 15M48 26l-5 15M78 2l-5 15M30 58l-5 15M66 70l-5 15M86 52l-5 15M10 94l-5 15M52 100l-5 15' stroke='%237ba7c7' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E"); animation: rain 0.75s linear infinite; }
-.rain.far { background-size: 63px 84px; background-position: 30px 40px; opacity: 0.6; animation: rain-far 0.7s linear infinite; }
-@keyframes rain { to { transform: translate(-90px, 240px); } }
-@keyframes rain-far { to { transform: translate(-63px, 168px); } }
-.snow { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' fill='%23b4c8d7'%3E%3Ccircle cx='14' cy='18' r='2.2'/%3E%3Ccircle cx='62' cy='8' r='1.6'/%3E%3Ccircle cx='98' cy='36' r='2.4'/%3E%3Ccircle cx='40' cy='56' r='2'/%3E%3Ccircle cx='82' cy='78' r='1.7'/%3E%3Ccircle cx='18' cy='92' r='2.3'/%3E%3Ccircle cx='56' cy='106' r='1.9'/%3E%3Ccircle cx='110' cy='100' r='1.6'/%3E%3C/svg%3E"); animation: snow 9s linear infinite; }
-.snow.far { background-size: 78px 78px; opacity: 0.7; animation: snow-far 11s linear infinite; }
-@keyframes snow { to { transform: translate(-120px, 240px); } }
-@keyframes snow-far { to { transform: translate(-78px, 234px); } }
-.fog i { position: absolute; left: -20%; width: 140%; height: 34%; top: 14%; background: radial-gradient(closest-side, var(--art-fog), transparent); animation: fog 19s ease-in-out infinite alternate; }
-.fog i:nth-child(2) { top: 38%; animation-duration: 26s; animation-direction: alternate-reverse; }
-.fog i:nth-child(3) { top: 60%; animation-duration: 22s; }
-@keyframes fog { from { transform: translateX(-12%); } to { transform: translateX(12%); } }
-/* Wetterleuchten: weich und selten, nie ein Blitzgewitter fürs Auge */
-.flash { position: absolute; inset: -40% -10% 0; pointer-events: none; background: radial-gradient(60% 60% at 30% 20%, #fff6cf, transparent); opacity: 0; animation: flash 11s linear infinite; }
-@keyframes flash { from, 90%, to { opacity: 0; } 92% { opacity: 0.5; } 94% { opacity: 0.15; } 95.5% { opacity: 0.35; } }
 
 .house-pins { position: absolute; inset: 0; pointer-events: none; }
 .house-pin { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); pointer-events: auto; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 4px 14px -6px rgba(40, 40, 15, 0.35); white-space: nowrap; transition: box-shadow 0.15s; }
@@ -638,17 +576,9 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .flow-box { display: grid; gap: 14px; }
 .fl-wire { fill: none; stroke: var(--surface-3); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; animation: fl-draw 0.7s 0.1s var(--ease) backwards; }
 @keyframes fl-draw { from { stroke-dashoffset: 1; } }
-.fl-bed { fill: none; stroke: var(--t-soft); stroke-width: 3; stroke-linecap: round; opacity: 0; transition: opacity 0.6s; }
-.fl-bed[data-on] { opacity: 1; }
 .flow-stage { position: relative; width: 100%; max-width: 440px; margin: 0 auto; }
 .flow { display: block; width: 100%; }
 .flow + * ~ .flow { position: absolute; inset: 0; }
-.stream { opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0.6s; }
-.stream[data-on] { opacity: 1; visibility: visible; }
-/* Der Kopf sitzt auf der Leitung (Drehpunkt), der Schweif verblasst nach hinten */
-.stream i { position: absolute; top: calc(var(--w) / -2); left: calc(var(--w) / -2); width: var(--w); height: var(--w); border-radius: 50%; background: var(--t); will-change: transform; }
-.scene .stream i, .house-links .stream i { box-shadow: 0 0 0 2px var(--surface); }
-.stream i::before { content: ""; position: absolute; top: 50%; right: 50%; width: 18px; height: 3px; margin-top: -1.5px; border-radius: 9px; background: linear-gradient(90deg, transparent, var(--t)); opacity: 0.6; }
 
 .fl-pop { animation: fl-pop 0.5s var(--ease) backwards; }
 @keyframes fl-pop { from { opacity: 0; transform: scale(0.7); } }
@@ -662,12 +592,6 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .fl-node[data-key="battery"] .fl-disc { fill: none; stroke: var(--t); stroke-width: 2; }
 .fl-cell { fill: none; stroke: var(--t); stroke-width: 1.5; stroke-linecap: round; }
 .fl-charge { fill: var(--t); stroke: none; transform-box: fill-box; transform-origin: left; transition: transform 1s var(--ease); }
-/* Batterie: Pegel so hoch wie der Ladestand, er schwappt, solange sie arbeitet */
-.fl-liquid { position: absolute; left: calc(var(--s) * 134px); top: calc(var(--s) * 253px); width: calc(var(--s) * 92px); height: calc(var(--s) * 92px); border-radius: 50%; overflow: hidden; background: var(--battery-soft); animation: fl-pop 0.5s 0.16s var(--ease) backwards; }
-.fl-liquid > i { position: absolute; inset: 0; transition: transform 1s var(--ease); }
-.fl-liquid > i > i { position: absolute; top: calc(var(--s) * -5px); left: 0; width: 200%; height: 110%; background: var(--battery-fill); -webkit-mask: var(--wave) 0 0 / 25% 100%; mask: var(--wave) 0 0 / 25% 100%; animation: fl-wave 4s linear infinite paused; }
-.flow-stage[data-charge] .fl-liquid > i > i { animation-play-state: running; }
-@keyframes fl-wave { from { transform: translateX(-50%); } }
 .fl-value { font: 720 14.5px var(--font); fill: var(--ink); text-anchor: middle; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .fl-label { font: 550 12px var(--font); fill: var(--muted); text-anchor: middle; }
 .fl-mix { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 18px; color: var(--muted); font-size: 14px; }
@@ -675,10 +599,6 @@ details[open] > summary .chev { transform: rotate(90deg); }
 @media (max-width: 359px) { .fl-mix { column-gap: 10px; font-size: 13px; } .fl-mix span[data-tone] { gap: 5px; } }
 .fl-mix span[data-tone] { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .fl-mix i { width: 9px; height: 9px; border-radius: 50%; background: var(--t); }
-@media (hover: hover) {
-  /* Zeigen auf eine Quelle lässt nur ihren Strom stehen */
-  .flow-stage:has([data-key="pv"]:hover) .stream:not([data-tone="sun"]), .flow-stage:has([data-key="battery"]:hover) .stream[data-tone="grid"], .flow-stage:has([data-key="grid"]:hover) .stream[data-tone="battery"] { opacity: 0.15; transition-duration: 0.2s; }
-}
 
 .range-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; }
 .range-bar .segments { flex: 1 1 230px; max-width: 420px; }
@@ -1091,6 +1011,4 @@ html.sheet-open #root .toasts { bottom: auto; top: calc(12px + var(--safe-t)); }
 @media (hover: hover) {
   .btn:not(.primary, .danger, .away):hover:not(:disabled), .icon-btn:hover:not(:disabled) { background: var(--surface-3); }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
-}
+:root[data-motion="aus"] *, :root[data-motion="aus"] *::before, :root[data-motion="aus"] *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BookOpen, ChevronRight, CirclePlus, History, Settings, Workflow } from "lucide-react";
 import { useHass } from "../ha/HassContext";
+import { MotionPicker } from "../components/Motion";
 import { Card, Segments } from "../components/ui";
 import { readTheme, setTheme, type Theme } from "../theme";
 
@@ -39,6 +40,7 @@ export function More() {
         ))}
       </nav>
       <Card title="Darstellung"><ThemePicker /></Card>
+      <Card title="Bewegung"><MotionPicker /></Card>
       <p className="hint center">{isDemo ? "Demo mit simulierten Daten" : status === "connected" ? "Mit Home Assistant verbunden" : "Verbindung wird aufgebaut …"}</p>
     </div>
   );

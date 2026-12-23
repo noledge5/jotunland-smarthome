@@ -1,7 +1,8 @@
 import { Component, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
-import { Hand, TriangleAlert, X } from "lucide-react";
+import { ChevronLeft, Hand, TriangleAlert, X } from "lucide-react";
+import { onBackButton } from "../backButton";
 import { createStore } from "../ha/store";
 
 export type Tone = "sun" | "heat" | "water" | "car" | "battery" | "grid" | "house";
@@ -351,16 +352,22 @@ export const Skeleton = ({ h = 120, className = "" }: { h?: number; className?: 
 /** offene Blätter, das oberste zuletzt */
 const openSheets: object[] = [];
 
-/** Blatt von unten (Handy) bzw. Dialog in der Mitte (Desktop). Wischen nach unten, Esc oder Hintergrund schließt. */
-export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer, size }: {
+/** Blatt von unten (Handy) bzw. Dialog in der Mitte (Desktop). Wischen nach unten, Esc, Zurück oder Hintergrund schließt. */
+export function Sheet({ title, sub, icon: Icon, tone, onClose, onBack, page, dir, children, footer, size }: {
   title: ReactNode;
   sub?: ReactNode;
   icon?: LucideIcon;
   tone?: Tone;
   onClose: () => void;
+  /** Blatt mit mehreren Schritten: einen Schritt zurück statt schließen */
+  onBack?: () => void;
+  /** wechselt mit dem Schritt; der neue Inhalt gleitet aus Richtung dir herein */
+  page?: string;
+  dir?: 1 | -1;
   children: ReactNode;
   footer?: ReactNode;
-  size?: "small";
+  /** tall: gleichbleibend hoch, damit bei mehreren Schritten nichts springt */
+  size?: "small" | "tall";
 }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -368,6 +375,8 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer,
   const backdrop = useRef<HTMLDivElement>(null);
   const done = useRef(onClose);
   done.current = onClose;
+  const stepBack = useRef(onBack);
+  stepBack.current = onBack;
   // Erst hinausgleiten, dann wirklich schließen
   const leaving = useRef(false);
   const close = useRef(() => {
@@ -389,7 +398,12 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer,
     app.inert = true;
     document.documentElement.classList.add("sheet-open");
     box.current!.focus({ preventScroll: true });
+    const offBack = onBackButton(() => {
+      if (stepBack.current && !leaving.current) return stepBack.current(), true;
+      close.current();
+    });
     return () => {
+      offBack();
       window.removeEventListener("keydown", esc);
       openSheets.splice(openSheets.indexOf(leaving), 1);
       if (!openSheets.length) {
@@ -399,6 +413,14 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer,
       before?.focus?.({ preventScroll: true });
     };
   }, []);
+
+  // Neuer Schritt: gleitet herein (der erste nicht, da kommt schon das ganze Blatt). Das bediente Element ist weg,
+  // der Fokus bleibt trotzdem im Blatt.
+  const turned = useRef({ page, yes: false });
+  if (turned.current.page !== page) turned.current = { page, yes: true };
+  useEffect(() => {
+    if (turned.current.yes && !box.current!.contains(document.activeElement)) box.current!.focus({ preventScroll: true });
+  }, [page]);
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Tab") {
@@ -441,6 +463,7 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer,
     <div ref={backdrop} className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && close.current()} onKeyDown={onKey}>
       <div ref={box} className={`sheet ${size ?? ""}`} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} data-tone={tone}>
         <header className="sheet-head" {...grab}>
+          {onBack && <button type="button" className="icon-btn sheet-back" aria-label="Zurück" onClick={onBack}><ChevronLeft size={22} /></button>}
           {Icon && <span className="icon-disc"><Icon size={20} /></span>}
           <div className="sheet-title">
             <h2 id={id}>{title}</h2>
@@ -448,7 +471,7 @@ export function Sheet({ title, sub, icon: Icon, tone, onClose, children, footer,
           </div>
           <button type="button" className="icon-btn" aria-label="Schließen" onClick={() => close.current()}><X size={20} /></button>
         </header>
-        <div className="sheet-body">{children}</div>
+        <div key={page} className="sheet-body" data-dir={turned.current.yes ? dir : undefined}>{children}</div>
         {footer && <footer className="sheet-foot">{footer}</footer>}
       </div>
     </div>,

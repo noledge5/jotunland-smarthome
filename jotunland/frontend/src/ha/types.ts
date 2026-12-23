@@ -31,4 +31,6 @@ export interface EntityMeta {
   platform?: string;
   /** config/diagnostic oder ausgeblendet – in der Geräteansicht versteckt */
   hidden?: boolean;
+  /** ausdrücklich ausgeblendet, nicht nur nebensächlich */
+  off?: boolean;
 }

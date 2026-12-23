@@ -148,6 +148,9 @@ function initialStates(): HassEntities {
     e("sensor.jotunland_pv_ueberschuss", 0, { friendly_name: "Jotunland PV Ueberschuss", unit_of_measurement: "W", device_class: "power" }),
     e("binary_sensor.flur_bewegung", "off", { friendly_name: "Bewegung Flur", device_class: "motion" }),
     e("sun.sun", "above_horizon", { friendly_name: "Sonne" }),
+    e("person.alex", "home", { friendly_name: "Alex" }),
+    e("person.kim", "home", { friendly_name: "Kim" }),
+    e("zone.home", 2, { friendly_name: "Zuhause", persons: ["person.alex", "person.kim"] }),
     e("weather.forecast_home", "partlycloudy", { friendly_name: "Zuhause", temperature: 9.4, temperature_unit: "°C" }),
     e("sensor.nord_pool_ger_aktueller_preis", 0.2814, { friendly_name: "Aktueller Strompreis", unit_of_measurement: "EUR/kWh" }),
 
@@ -168,9 +171,9 @@ function initialStates(): HassEntities {
     e("input_datetime.jotunland_wochenende_ende", "23:00:00", { friendly_name: "Absenken ab (Wochenende)", has_date: false, has_time: true }),
 
     e("automation.jotunland_wallbox_pv_ueberschuss", "on", { id: "jotunland_wallbox_pv_ueberschuss", friendly_name: "Wallbox: PV-Überschussladen", last_triggered: now() }),
-    e("automation.jotunland_heizzeiten", "on", { id: "jotunland_heizzeiten", friendly_name: "Heizung: Heizzeiten", last_triggered: now() }),
+    e("automation.jotunland_heizzeiten", "on", { id: "jotunland_heizzeiten", friendly_name: "Heizung: Heizzeiten", last_triggered: lastRun("jotunland_heizzeiten") }),
     e("automation.jotunland_abwesenheit", "on", { id: "jotunland_abwesenheit", friendly_name: "Heizung: Abwesenheit", last_triggered: null }),
-    e("automation.jotunland_fenster_wohnzimmer", "on", { id: "jotunland_fenster_wohnzimmer", friendly_name: "Fenster offen → Wohnzimmer aus", last_triggered: null }),
+    e("automation.jotunland_fenster_wohnzimmer", "on", { id: "jotunland_fenster_wohnzimmer", friendly_name: "Fenster offen → Wohnzimmer aus", last_triggered: lastRun("jotunland_fenster_wohnzimmer") }),
     e("automation.jotunland_wallbox_pv_pause", "on", { id: "jotunland_wallbox_pv_pause", friendly_name: "Wallbox: Pause bei zu wenig Sonne", last_triggered: null }),
     e("automation.jotunland_pelletvorrat_niedrig", "on", { id: "jotunland_pelletvorrat_niedrig", friendly_name: "Pelletkessel: Vorrat niedrig", last_triggered: null }),
     e("automation.jotunland_pellet_stoerung", "on", { id: "jotunland_pellet_stoerung", friendly_name: "Pelletkessel: Störung melden", last_triggered: null }),
@@ -278,7 +281,10 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     set("sensor.wallbox_status", wb > 0 ? "Lädt" : "Bereit");
     set("sensor.ac_thor_leistung", Math.round(thor));
     set("sensor.ac_thor_temperatur", Math.round((temp + thor / 60000) * 10) / 10);
-    set("sun.sun", sim.day ? "above_horizon" : "below_horizon");
+    set("sun.sun", sim.day ? "above_horizon" : "below_horizon", sunAt(Date.now()));
+    // Im Flur geht immer mal jemand vorbei
+    const sec = (Date.now() / 1000) % 75;
+    set("binary_sensor.flur_bewegung", sec > 50 && sec < 62 ? "on" : "off");
     for (const id of Object.keys(states).filter((k) => k.startsWith("climate."))) {
       const c = states[id].attributes;
       const cur = Number(c.current_temperature);
@@ -328,6 +334,11 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     window.setTimeout(() => emit(`zigbee2mqtt/bridge/response/${path}`, { status: "ok", transaction: body.transaction }), 150);
   };
   const automations = new Map<string, Record<string, unknown>>();
+  const traces = new Map<string, Record<string, unknown>[]>();
+  const ran = (id: string, trigger: string | null) => {
+    const t = now();
+    traces.set(id, [...(traces.get(id) ?? demoTraces(id)), { run_id: `${id}${Date.now()}`, state: "stopped", script_execution: "finished", last_step: "action/0", trigger, timestamp: { start: t, finish: t } }].slice(-5));
+  };
   let pressed = false;
 
   const targets = (data?: Record<string, unknown>): string[] => {
@@ -395,6 +406,12 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
           window.setTimeout(push, 60);
           return { id: object } as T;
         }
+        case "automation/config": {
+          const id = String(states[String(rest.entity_id)]?.attributes.id);
+          return { config: automations.get(id) ?? (BUILT_IN[id] && { id, alias: states[String(rest.entity_id)].attributes.friendly_name, ...BUILT_IN[id] }) ?? null } as T;
+        }
+        case "trace/list":
+          return (traces.get(String(rest.item_id)) ?? demoTraces(String(rest.item_id))) as T;
         case "device_automation/trigger/list":
           return (PRESSES[String(rest.device_id)] ?? []).map((subtype) => ({ trigger: "device", domain: "mqtt", device_id: rest.device_id, type: "action", subtype, metadata: {} })) as T;
         case "search/related":
@@ -467,6 +484,7 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
         else if (service === "turn_off") set(id, "off");
         else if (service === "trigger") {
           set(id, undefined, { last_triggered: now() });
+          ran(String(cur.attributes.id), null);
           if (cur.attributes.id === "jotunland_heizzeiten") for (const [c, p] of Object.entries(states["sensor.jotunland_heizplan"].attributes.plan as Record<string, PlanEntry>)) if (states[c].state !== "off") set(c, undefined, { temperature: p.soll });
           // Raumfühler: die echte Automation überträgt den Wert und stellt das Thermostat um
           if (String(cur.attributes.id).startsWith("jotunland_raumfuehler_")) window.setTimeout(() => {
@@ -496,6 +514,44 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
   };
 }
 
+/* ------------------------------------------------- Eingebaute Abläufe ---- */
+
+/** Auszüge aus dem Paket: genug, um sie im Baukasten anzusehen */
+const BUILT_IN: Record<string, Record<string, unknown>> = {
+  jotunland_heizzeiten: { description: "Stellt jedes Thermostat zu Beginn seiner Heizzeit auf Komfort und am Ende auf Absenktemperatur – mit den Werten fürs Haus oder eigenen je Heizkörper. Von Hand Eingestelltes gilt bis zum nächsten Wechsel." },
+  jotunland_wallbox_pv_ueberschuss: { description: "Passt jede Minute den Ladestrom an den PV-Überschuss an. Bei „Min + PV“ wird mindestens mit dem Mindeststrom geladen, auch ohne Sonne." },
+  jotunland_pellet_stoerung: {
+    description: "Meldet eine Störung des Kessels sofort.",
+    triggers: [{ trigger: "state", entity_id: "binary_sensor.froeling_stoerung", to: "on" }],
+    actions: [{ action: "persistent_notification.create", data: { title: "Pelletkessel", message: "Der Kessel meldet eine Störung." } }],
+  },
+  jotunland_pelletvorrat_niedrig: {
+    description: "Erinnert ans Nachfüllen, bevor der Vorrat zu Ende geht.",
+    triggers: [{ trigger: "numeric_state", entity_id: "sensor.froeling_pelletvorrat", below: 15, for: "01:00:00" }],
+    actions: [{ action: "persistent_notification.create", data: { title: "Pellets", message: "Der Vorrat geht zu Ende: {{ states('sensor.froeling_pelletvorrat', rounded=True, with_unit=True) | replace('.', ',') }}." } }],
+  },
+  jotunland_fenster_wohnzimmer: {
+    triggers: [{ trigger: "state", entity_id: "binary_sensor.fenster_wohnzimmer", to: "on", for: "00:01:00" }],
+    conditions: [{ condition: "state", entity_id: "climate.wohnzimmer", state: "heat" }],
+    actions: [{ action: "climate.set_hvac_mode", target: { entity_id: "climate.wohnzimmer" }, data: { hvac_mode: "off" } }],
+  },
+};
+
+/** Letzte Läufe, wie Home Assistant sie aufhebt */
+function demoTraces(id: string): Record<string, unknown>[] {
+  const day = dayStart(Date.now());
+  const list = (hours: [number, string | null, string?, string?][]) =>
+    hours
+      .map(([h, trigger, script_execution = "finished", last_step = "action/0"], i) => ({ at: day + h * 3_600_000, run_id: `${id}${i}`, state: "stopped", script_execution, last_step, trigger }))
+      .filter((x) => x.at < Date.now())
+      .map(({ at, ...x }) => ({ ...x, timestamp: { start: new Date(at).toISOString(), finish: new Date(at + 400).toISOString() } }));
+  if (id === "jotunland_heizzeiten") return list([[-26, "state of sensor.jotunland_heizplan"], [-18, "state of sensor.jotunland_heizplan"], [-2, "state of sensor.jotunland_heizplan"], [6, "state of sensor.jotunland_heizplan"]]);
+  if (id === "jotunland_fenster_wohnzimmer") return list([[-40.7, "state of binary_sensor.fenster_wohnzimmer"], [-16.8, "state of binary_sensor.fenster_wohnzimmer", "failed_conditions", "condition/0/entity_id/0"], [7.2, "state of binary_sensor.fenster_wohnzimmer"]]);
+  return [];
+}
+
+const lastRun = (id: string) => (demoTraces(id).at(-1)?.timestamp as { start: string } | undefined)?.start ?? null;
+
 /* ------------------------------------------------------ Demo-Verlauf ---- */
 
 const DAY_MS = 86_400_000;
@@ -504,6 +560,18 @@ const dayStart = (ms: number) => {
   d.setHours(0, 0, 0, 0);
   return d.getTime();
 };
+/** Sonnenauf- und -untergang der Demo, in Stunden */
+const RISE = 6.2, SET = 19.8;
+/** Stand der Sonne wie bei sun.sun */
+function sunAt(t: number) {
+  const day = dayStart(t), h = (t - day) / 3_600_000, at = (x: number) => new Date(day + (h < x ? x : x + 24) * 3_600_000).toISOString();
+  const night = ((h < RISE ? h + 24 : h) - SET) / (24 - SET + RISE), up = h > RISE && h < SET, f = (h - RISE) / (SET - RISE);
+  return {
+    next_rising: at(RISE), next_setting: at(SET), rising: h < 13,
+    elevation: Math.round((up ? 52 * Math.sin(f * Math.PI) : -38 * Math.sin(night * Math.PI)) * 10) / 10,
+    azimuth: Math.round(up ? 72 + f * 216 : (288 + night * 144) % 360),
+  };
+}
 /** reproduzierbarer Zufall je Tag */
 const rand = (seed: number) => {
   const x = Math.sin(seed * 9301 + 49297) * 233280;
@@ -540,9 +608,9 @@ function simDay(day: number): Sim[] {
   for (let i = 0; i < 288; i++) {
     const h = i / 12;
     const noise = (rand(day / DAY_MS + i * 1.7) + rand(day / DAY_MS + (i >> 1) * 3.1) + rand(day / DAY_MS + (i >> 2) * 5.3)) / 3;
-    const arc = Math.max(0, Math.sin(((h - 6.2) / 13.6) * Math.PI));
+    const arc = Math.max(0, Math.sin(((h - RISE) / (SET - RISE)) * Math.PI));
     const cloud = 1 - (1 - sunny) * (0.4 + 0.9 * Math.abs(Math.sin(h * 2.1 + r * 9)) * noise);
-    const pv = h > 6.2 && h < 19.8 ? 9200 * arc ** 1.25 * Math.max(0.12, cloud) : 0;
+    const pv = h > RISE && h < SET ? 9200 * arc ** 1.25 * Math.max(0.12, cloud) : 0;
     const meal = (at: number, w: number, size: number) => size * Math.exp(-(((h - at) / w) ** 2));
     const house = 280 + noise * 160 + meal(7.1, 0.7, 1500) + meal(12.4, 0.5, 1300) + meal(19, 1.1, 1900) + (h > 17 && h < 23 ? 260 : 0);
     let rest = pv - house;
@@ -575,6 +643,7 @@ const FIELD: Record<string, (x: Sim) => number> = {
   "sensor.envoy_122301_battery": (x) => x.soc,
   "sensor.wallbox_leistung": (x) => x.wallbox,
   "sensor.ac_thor_leistung": (x) => x.thor,
+  "sensor.jotunland_pv_ueberschuss": (x) => Math.max(0, x.pv - x.house + Math.min(0, x.battery)),
 };
 
 function demoStatistics(from: number, to: number, ids: string[], steps: number) {
@@ -609,6 +678,19 @@ function demoRuns(entity: string, day: number): [number, number, number][] {
 
 type Point = { s: string; lu: number; a?: Record<string, unknown> };
 
+/** Was im Demo-Haus an einem Tag geschieht. d = Nummer des Tages, h = Stunde */
+const ROUTINE: Record<string, (h: number, d: number) => string> = {
+  "zone.home": (h, d) => (d % 7 === 2 || d % 7 === 3 || h < 7.9 || h > 17.6 ? "2" : h > 15.8 ? "1" : "0"),
+  "sun.sun": (h) => (h > RISE && h < SET ? "above_horizon" : "below_horizon"),
+  "switch.kaffeemaschine": (h) => (h > 6.6 && h < 6.9 ? "on" : "off"),
+  "sensor.kaffeemaschine_leistung": (h) => (h > 6.6 && h < 6.75 ? "1240" : h > 6.6 && h < 6.9 ? "38" : "0"),
+  "binary_sensor.flur_bewegung": (h, d) => ((h > 6.4 && h < 8 || h > 16.5 && h < 23.2) && rand(d * 31 + Math.floor(h * 4)) > 0.5 && h * 4 % 1 < 0.34 ? "on" : "off"),
+  "binary_sensor.fenster_wohnzimmer": (h, d) => (h > 17.2 && h < 17.45 && d % 2 ? "on" : "off"),
+  "binary_sensor.fenster_schlafzimmer": (h, d) => (h > 7.2 && h < (d % 3 ? 7.4 : 9.1) ? "on" : "off"),
+  "binary_sensor.fenster_bad": (h) => (h > 6.9 && h < 7.1 || h > 21.2 && h < 21.4 ? "on" : "off"),
+  "sensor.bad_luftfeuchtigkeit": (h, d) => String(Math.round(56 + 4 * rand(d * 7 + h) + 21 * Math.exp(-(((h - 7) / 0.7) ** 2)) + (d % 2 ? 17 * Math.exp(-(((h - 21) / 0.6) ** 2)) : 0))),
+};
+
 function demoHistory(start: number, ids: string[], states: HassEntities) {
   const now = Date.now();
   const out: Record<string, Point[]> = {};
@@ -624,7 +706,8 @@ function demoHistory(start: number, ids: string[], states: HassEntities) {
     for (let t = start - (start % STEP_MS); t <= now; t += STEP_MS) {
       const h = (t - dayStart(t)) / 3_600_000;
       const wave = Math.sin(((h - 9) / 24) * 2 * Math.PI) + 0.25 * rand(seed + t / STEP_MS);
-      if (FIELD[id]) add(t, String(Math.round(FIELD[id](simAt(t)))));
+      if (ROUTINE[id]) add(t, ROUTINE[id](h, Math.floor(dayStart(t) / DAY_MS)));
+      else if (FIELD[id]) add(t, String(Math.round(FIELD[id](simAt(t)))));
       else if (e.attributes.device_class === "temperature") add(t, (value + wave * (/kessel|puffer|thor/.test(id) ? 5 : 0.8)).toFixed(1));
       else if (e.attributes.device_class === "humidity") add(t, String(Math.round(value + wave * 4)));
       else if (id.startsWith("climate.")) {

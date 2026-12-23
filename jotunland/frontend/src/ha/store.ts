@@ -156,5 +156,6 @@ export const until = (check: (s: HassEntities) => boolean, ms: number) =>
 export const automationById = (s: HassEntities, id: string): HassEntity | undefined =>
   Object.values(s).find((e) => e.attributes.id === id && e.entity_id.startsWith("automation."));
 
+export const NOT_LOADED = "Gespeichert, aber Home Assistant lädt den Ablauf nicht. Vermutlich fehlt in der configuration.yaml die Zeile „automation: !include automations.yaml“.";
 /** Hat Home Assistant die gespeicherte Automation auch geladen? */
 export const automationAppears = (id: string, ms: number) => until((s) => !!automationById(s, id), ms);

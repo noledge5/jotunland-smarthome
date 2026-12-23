@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, Pointer, Radio, Router, SignalLow, Sun, TriangleAlert, Wifi, Workflow, X, Zap, type LucideIcon } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, Pointer, Radio, Router, SignalLow, TriangleAlert, Wifi, X, Zap, type LucideIcon } from "lucide-react";
 import { errorText, useHass } from "../ha/HassContext";
 import { openHomeAssistant } from "../ha/connection";
 import type { Area, DeviceInfo } from "../ha/types";
-import { AWAY, SURPLUS, type Model } from "../automation";
-import { KIND_LABEL, KIND_SHORT, looksTechnical, suggestDevices, type DeviceSuggestion, type Kind } from "../discovery";
+import { fillSame, ID_PREFIX, type Model } from "../automation";
+import { KIND_LABEL, KIND_SHORT, looksTechnical, suggestDevices, type DeviceSuggestion, type EntityInfo, type Kind } from "../discovery";
 import { startDraft } from "../drafts";
+import { recipesFor } from "../recipes";
 import { cleanName, ieeeOf, JOIN_SECONDS, useAdopt, useZigbee, type Joined, type Zigbee } from "../zigbee";
-import { store } from "../ha/store";
 import { EntityTile } from "../components/controls";
 import { RoomSensor } from "../components/RoomSensor";
 import { WEAK_LINK } from "../components/feedback";
-import { Card, Empty, Segments, Skeleton } from "../components/ui";
+import { Card, Empty, Segments, Skeleton, type Tone } from "../components/ui";
 
 const SHORT: Partial<Record<Kind, string>> = { ...KIND_SHORT, motion: "Bewegung", water_leak: "Wassermelder", smoke: "Rauchmelder" };
 const FIXED: Kind[] = ["pv", "wallbox", "acthor", "pellet"];
@@ -275,41 +275,34 @@ function Signal({ device }: { device: DeviceInfo }) {
 
 interface Idea {
   icon: LucideIcon;
+  tone?: Tone;
   title: string;
   text: string;
   href?: string;
   model?: Partial<Model>;
 }
 
-function ideas(s: DeviceSuggestion, room: DeviceSuggestion[]): Idea[] {
-  const find = (domain: string, ...dc: string[]) => s.entities.find((e) => e.domain === domain && (!dc.length || dc.includes(e.deviceClass)) && !e.meta?.hidden)?.id;
+/** Was sich mit dem Gerät anfangen lässt – dieselben Vorlagen wie im Baukasten, schon mit ihm gefüllt */
+function ideas(s: DeviceSuggestion, room: DeviceSuggestion[], infos: EntityInfo[]): Idea[] {
+  const own = s.entities.filter((e) => !e.meta?.hidden);
   const out: Idea[] = [];
-  const name = s.currentName;
-  if (s.kind === "remote") out.push({ icon: Pointer, title: "Taster belegen", text: "Drücken schaltet ein Licht oder Gerät um", model: { triggers: [{ k: "button", device: s.device.id, press: {} }], actions: [{ k: "do", entity: "", service: "" }] } });
-  const contact = find("binary_sensor", "window", "door", "opening");
-  if (contact) {
-    if (room.some((r) => r.kind === "thermostat")) out.push({ icon: Zap, title: "Fenster offen → Heizung aus", text: "Richtet der Assistent ein („Aktualisieren“)", href: "#/einrichtung" });
-    out.push({ icon: Workflow, title: "Meldung, wenn es lange offen ist", text: "Nach 15 Minuten aufs Handy", model: { triggers: [{ k: "state", entity: contact, to: "on", min: 15 }], actions: [{ k: "notify", title: name, message: `${name} steht seit 15 Minuten offen.` }] } });
+  if (s.kind === "remote") out.push({ icon: Pointer, tone: "sun", title: "Taster belegen", text: "Drücken schaltet ein Licht oder Gerät um", model: { triggers: [{ k: "button", device: s.device.id, press: {} }], actions: [{ k: "do", entity: "", service: "" }] } });
+  if (own.some((e) => ["window", "door", "opening"].includes(e.deviceClass)) && room.some((r) => r.kind === "thermostat")) out.push({ icon: Zap, tone: "heat", title: "Fenster offen → Heizung aus", text: "Richtet der Assistent ein („Aktualisieren“)", href: "#/einrichtung" });
+  const lights = room.flatMap((r) => r.entities).filter((e) => e.domain === "light" && !e.meta?.hidden);
+  for (const { icon, tone, title, text, model } of recipesFor(own, infos)) {
+    const there = model.alias && infos.find((i) => i.domain === "automation" && i.name === model.alias && String(i.entity.attributes.id ?? "").startsWith(ID_PREFIX));
+    if (there) out.push({ icon, tone, title, text: "Gibt es schon – dort das neue Gerät ergänzen", href: `#/automationen/bearbeiten/${encodeURIComponent(String(there.entity.attributes.id))}` });
+    // Steht im Raum genau ein Licht, ist es gemeint
+    else out.push({ icon, tone, title, text, model: lights.length === 1 ? fillSame(model, ["light"], { k: "state", entity: lights[0].id, to: "" }) : model });
   }
-  const sw = find("light") ?? find("switch");
-  if (sw && store.states[SURPLUS]) out.push({ icon: Sun, title: "Mit Sonnenstrom einschalten", text: "Wenn genug PV-Überschuss da ist", model: { triggers: [{ k: "number", entity: SURPLUS, op: "above", value: 1500, min: 10 }], actions: [{ k: "do", entity: sw, service: "turn_on" }] } });
-  if (sw && store.states[AWAY]) out.push({ icon: Workflow, title: "Beim Verlassen ausschalten", text: "Wenn „Abwesend“ eingeschaltet wird", model: { triggers: [{ k: "state", entity: AWAY, to: "on", min: 0 }], actions: [{ k: "do", entity: sw, service: "turn_off" }] } });
-  const motion = find("binary_sensor", "motion", "occupancy", "presence");
-  if (motion) {
-    const light = room.flatMap((r) => r.entities).find((e) => e.domain === "light")?.id ?? "";
-    out.push({ icon: Workflow, title: "Licht bei Bewegung", text: "Nur wenn es dunkel ist", model: { triggers: [{ k: "state", entity: motion, to: "on", min: 0 }], conditions: [{ k: "dark", dark: true }], actions: [{ k: "do", entity: light, service: light ? "turn_on" : "" }] } });
-  }
-  const alarm = find("binary_sensor", "moisture", "smoke");
-  if (alarm) out.push({ icon: TriangleAlert, title: "Sofort melden", text: "Aufs Handy, sobald er auslöst", model: { triggers: [{ k: "state", entity: alarm, to: "on", min: 0 }], actions: [{ k: "notify", title: name, message: `${name} hat ausgelöst!` }] } });
-  const hum = find("sensor", "humidity");
-  if (hum) out.push({ icon: Workflow, title: "Ans Lüften erinnern", text: "Wenn die Feuchte über 65 % steigt", model: { triggers: [{ k: "number", entity: hum, op: "above", value: 65, min: 10 }], actions: [{ k: "notify", title: "Lüften", message: `${name}: Luftfeuchte über 65 %.` }] } });
-  return out;
+  return out.slice(0, 4);
 }
 
 function DoneStep({ s, all, notes, onAgain }: { s: DeviceSuggestion; all: DeviceSuggestion[]; notes: string[]; onAgain: () => void }) {
+  const { infos } = useHass();
   const tiles = s.entities.filter((e) => !e.meta?.hidden && ["light", "switch", "cover", "climate", "fan", "lock", "binary_sensor", "sensor"].includes(e.domain)).slice(0, 6);
   const room = all.filter((x) => x.device.area_id && x.device.area_id === s.device.area_id);
-  const list = ideas(s, room);
+  const list = ideas(s, room, infos);
   // Raumthermometer oder Thermostat dazugekommen: gleich anbieten, beide zu verbinden
   const trvs = (s.kind === "thermostat" ? [s] : s.kind === "climate_sensor" ? room : []).flatMap((x) => x.entities.filter((e) => e.domain === "climate"));
   return (
@@ -327,8 +320,8 @@ function DoneStep({ s, all, notes, onAgain }: { s: DeviceSuggestion; all: Device
           <h2 className="section-title">Gleich etwas daraus machen?</h2>
           <nav className="card list-card" aria-label="Vorschläge">
             {list.map((i) => {
-              const inner = <><span className="icon-disc"><i.icon size={18} /></span><span><b>{i.title}</b><small>{i.text}</small></span><ChevronRight size={18} /></>;
-              return i.href ? <a key={i.title} className="more-link" href={i.href}>{inner}</a> : <button key={i.title} type="button" className="more-link" onClick={() => startDraft(i.model)}>{inner}</button>;
+              const inner = <><span className="icon-disc" data-tone={i.tone}><i.icon size={18} /></span><span><b>{i.title}</b><small>{i.text}</small></span><ChevronRight size={18} /></>;
+              return i.href ? <a key={i.title} className="more-link" href={i.href}>{inner}</a> : <button key={i.title} type="button" className="more-link" onClick={() => startDraft(i.model, { lead: true })}>{inner}</button>;
             })}
           </nav>
         </section>

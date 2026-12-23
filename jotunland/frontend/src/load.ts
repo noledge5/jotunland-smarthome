@@ -1,10 +1,10 @@
 /** Name der Startdatei; er trägt eine Prüfsumme, ändert sich also mit jeder Version */
-const ENTRY = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.split("/").pop()?.split("?")[0];
+const entryName = () => document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.split("/").pop()?.split("?")[0];
 
 export type Server = "gleich" | "neu" | "weg";
 
 /** Liefert der Server noch dieselbe Version aus wie die, die hier läuft? */
-export async function serverVersion(entry = ENTRY): Promise<Server> {
+export async function serverVersion(entry = entryName()): Promise<Server> {
   try {
     const res = await fetch("./index.html", { cache: "no-store" });
     if (!res.ok) return "weg";

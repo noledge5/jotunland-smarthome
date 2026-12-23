@@ -451,6 +451,7 @@ export function HassProvider({ children }: { children: ReactNode }) {
         device_id: r.device_id ?? undefined,
         platform: r.platform,
         hidden: !!r.entity_category || !!r.hidden_by,
+        ...(r.hidden_by ? { off: true } : {}),
       };
     }
     return m;

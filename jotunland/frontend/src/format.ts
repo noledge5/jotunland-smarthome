@@ -37,6 +37,9 @@ export function fmtNum(v: number | undefined, digits = 1): string {
   return v === undefined ? "–" : nf(digits).format(v);
 }
 
+/** Zahl und Einheit bleiben in einer Zeile: „72 %“, „10 min“ */
+export const nb = (text: string) => text.replace(/(\d) (?=[^\s\d–·])/g, "$1\u00a0");
+
 export const fmtKwh = (v: number | undefined): string => (v === undefined ? "–" : `${nf(Math.abs(v) >= 100 ? 0 : 1).format(v)} kWh`);
 
 export function fmtTemp(v: number | undefined): string {

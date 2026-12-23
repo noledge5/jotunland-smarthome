@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { HassEntities } from "home-assistant-js-websocket";
 import { errorText, useHass } from "../ha/HassContext";
-import { automationAppears, automationById, store, until, useEntityById, useStates } from "../ha/store";
+import { automationAppears, automationById, NOT_LOADED, store, until, useEntityById, useStates } from "../ha/store";
 import { fmtState, name } from "../format";
 import { buildSensorAutomation, INTERN, isExtern, roomSensors, sensorOf, trvOf } from "../roomSensor";
-import { NOT_LOADED } from "../automation";
 import { Segments, Toggle } from "./ui";
 
 /** Heizkörperthermostat nach dem Raumthermometer regeln lassen – nur bei Thermostaten, die das können */

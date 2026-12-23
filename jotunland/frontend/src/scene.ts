@@ -41,6 +41,9 @@ export const seasonOf = (t: number): Season => (["winter", "winter", "spring", "
 /** Lichterkette vom 1. Dezember bis Dreikönig */
 export const festive = (t: number) => new Date(t).getMonth() === 11 || (new Date(t).getMonth() === 0 && new Date(t).getDate() <= 6);
 
+/** Zu dieser Uhrzeit brennt abends oder früh Licht im Haus, nachts nicht */
+export const awake = (t: number) => new Date(t).getHours() >= 6 && new Date(t).getHours() < 23;
+
 /* ---------------------------------------------------------------- Wetter ---- */
 
 export interface Weather {
@@ -141,7 +144,7 @@ export interface Scene {
   boiler: boolean;
   panes: Pane[];
   door: boolean;
-  /** Es gibt keine Leuchten in Home Assistant: Abends brennt trotzdem Licht, wenn jemand da ist */
+  /** Home Assistant kennt keine Leuchten, aber jemand ist da: Abends brennt trotzdem Licht */
   cosy: boolean;
   weather: Weather;
 }

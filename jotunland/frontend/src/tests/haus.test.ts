@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import type { EntityInfo } from "../discovery";
-import { boilerRuns, carAt, festive, moonPhase, PANES, planPanes, sceneOf, seasonOf, skyAt, weatherOf } from "../scene";
+import { awake, boilerRuns, carAt, festive, moonPhase, PANES, planPanes, sceneOf, seasonOf, skyAt, weatherOf } from "../scene";
 
 const e = (id: string, state: string | number, attributes: Record<string, unknown> = {}) => ({ entity_id: id, state: String(state), attributes }) as unknown as HassEntity;
 const states = (...list: HassEntity[]): HassEntities => Object.fromEntries(list.map((x) => [x.entity_id, x]));
@@ -107,6 +107,7 @@ describe("Szene", () => {
     expect(w(1201)).toEqual(w(1204));
   });
   it("macht abends Licht, wenn Home Assistant keine Leuchten kennt und jemand da ist", () => {
+    expect([18, 22, 23, 3, 6].map((h) => awake(at(h)))).toEqual([true, true, false, false, true]);
     expect(sceneOf({}, {}, none).cosy).toBe(true);
     expect(sceneOf(states(e("person.a", "not_home"), e("person.b", "home")), {}, none).cosy).toBe(true);
     expect(sceneOf(states(e("person.a", "unknown")), {}, none).cosy).toBe(true); // kein Handy zugeordnet

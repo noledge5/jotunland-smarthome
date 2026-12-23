@@ -4,7 +4,7 @@ import { useHass } from "../ha/HassContext";
 import { store, useStates } from "../ha/store";
 import { QUIET_W } from "../energy";
 import type { Moment } from "../lapse";
-import { festive, moonPhase, planPanes, sceneOf, seasonOf, skyAt, type Scene, type Sky } from "../scene";
+import { awake, festive, moonPhase, planPanes, sceneOf, seasonOf, skyAt, type Scene, type Sky } from "../scene";
 import { useMinute } from "./feedback";
 import { Building, CELL_AT, CELL_HULLS, CHIMNEY, CROP, FLAME, H, LIGHTS, PANE_AT, PANE_POINTS, PANEL_PATH, TANK, Tree, W, WIRES } from "./houseArt";
 import { useOnScreen, useScale } from "./motion";
@@ -82,7 +82,7 @@ export function HouseScene({ view, crop }: { view: View; crop?: boolean }) {
   return (
     <div ref={box} className="scene" aria-hidden="true" style={{ "--s": scale, "--x": `${-x}px`, "--y": `${-y}px` } as CSSProperties}>
       {scale > 0 && <SkyArt sky={sky} weather={scene.weather} moon={moon} />}
-      <div ref={size}><Building scene={scene} night={isNight(view)} snow={scene.weather.snow > 1} crop={crop} /></div>
+      <div ref={size}><Building scene={scene} cosy={scene.cosy && isNight(view) && awake(at)} snow={scene.weather.snow > 1} crop={crop} /></div>
       {scale > 0 && (
         <div className="layer">
           <Tree season={season} wind={scene.weather.wind} />

@@ -194,7 +194,7 @@ const [BX, BY] = P(214, 330, 8);
 const BUSH = `<circle class="part leaf" cx="${BX}" cy="${BY - 2}" r="14"/><circle class="part leaf-shade" cx="${BX + 16}" cy="${BY + 2}" r="10"/>`;
 
 /** Das Haus. Ein Bauteil bekommt seine Farbe, solange es arbeitet; Behälter stehen so hoch wie ihr Messwert. */
-export const Building = memo(function Building({ scene, night, snow, crop, children }: { scene: Scene; night: boolean; snow: boolean; crop?: boolean; children?: ReactNode }) {
+export const Building = memo(function Building({ scene, cosy, snow, crop, children }: { scene: Scene; /** abends Licht in zwei Fenstern */ cosy: boolean; snow: boolean; crop?: boolean; children?: ReactNode }) {
   const live = (w: number) => Math.abs(w) >= QUIET_W;
   const none: Pane = { heat: false, open: false, light: false };
   return (
@@ -205,9 +205,9 @@ export const Building = memo(function Building({ scene, night, snow, crop, child
       </defs>
       <Fixed svg={GROUND} />
       {PANE_POINTS.map((_, i) => {
-        const p = scene.panes[i] ?? none;
-        // Ohne Leuchten in Home Assistant: abends zwei Fenster hell, wenn jemand da ist
-        return <Win key={i} i={i} {...p} light={p.light || (night && scene.cosy && (i === 1 || i === 3))} />;
+        const p = scene.panes[i] ?? none, spare = i - scene.panes.length;
+        // nur Fenster, die zu keinem echten Raum gehören – für die anderen wäre es eine falsche Auskunft
+        return <Win key={i} i={i} {...p} light={p.light || (cosy && spare >= 0 && spare < 2)} />;
       })}
       <polygon className={`part door${scene.door ? " open" : ""}`} points={DOOR} />
       {scene.door && <polygon className="part roof-shade" points={DOOR_LEAF} />}

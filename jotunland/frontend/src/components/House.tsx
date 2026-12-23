@@ -1,66 +1,32 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { Plus, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import type { HassEntities } from "home-assistant-js-websocket";
+import { Play, Plus, X } from "lucide-react";
 import { useEntity, useHass } from "../ha/HassContext";
 import { store, useStates } from "../ha/store";
 import { balance, headline, QUIET_W, useEnergy } from "../energy";
+import type { Moment } from "../lapse";
+import { load } from "../load";
 import { fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, unavailable, watts } from "../format";
 import { linkOf } from "./feedback";
-import { acThorRoles, useWallbox } from "./systems";
+import { acThorRoles } from "./systems";
 import { openEntity, openRoom, openSystem, type SheetTarget } from "./sheets";
-import { haptic, Roll, Tip, tipDone } from "./ui";
-import { flow, H, houseSvg, pt, roofZ, W, type V3 } from "./houseArt";
+import { haptic, Roll, Skeleton, Tip, tipDone, type Tone } from "./ui";
+import { CROP, H, PARTS, W } from "./houseArt";
+import { HouseScene, isNight, useScene, useView, type View } from "./HouseScene";
+import { useOnScreen, useScale } from "./motion";
+import { Stream } from "./Stream";
 
-/** Stufen statt Messwerte: das Bild wird nur neu gezeichnet, wenn sich sichtbar etwas ändert */
-const stage = (w = 0) => {
-  const a = Math.abs(w);
-  const s = a < QUIET_W ? 0 : a < 500 ? 200 : a < 2000 ? 1000 : a < 5000 ? 3000 : 6000;
-  return Math.sign(w) * s;
-};
-const CLOUDY = /cloudy|fog|rain|pour|snow|light|hail|exceptional/;
-
-function useArt(): string {
-  const { rooms } = useHass();
-  const n = useEnergy();
-  const wb = useWallbox();
-  const plugged = !!wb.status && /charging|preparing|suspended|finishing|connected|lädt|angesteckt/i.test(wb.status.state);
-  const heating = useStates((s) => rooms.some((r) => s[r.climate]?.attributes.hvac_action === "heating"));
-  const sky = useStates((s) => {
-    let cloud = false;
-    for (const id in s) if (id.startsWith("weather.")) cloud = CLOUDY.test(s[id].state);
-    return { night: s["sun.sun"]?.state === "below_horizon", cloud };
-  });
-  const [pv, bat, tank, car, grid] = [n.pv, n.battery, n.acthor, n.wallbox, n.grid].map(stage);
-  return useMemo(() => houseSvg({ pv, bat, tank, car, grid, room: heating, plugged, ...sky }), [pv, bat, tank, car, grid, heating, plugged, sky]);
-}
-
-/** Bewegte Leitungen nur, solange das Bild zu sehen ist – spart Akku */
-function usePausedOffscreen<T extends Element>() {
-  const ref = useRef<T>(null);
-  useEffect(() => {
-    const el = ref.current!;
-    const o = new IntersectionObserver(([x]) => el.classList.toggle("paused", !x.isIntersecting));
-    o.observe(el);
-    return () => o.disconnect();
-  }, []);
-  return ref;
-}
-
-/** Das Haus als Bild – Bauteile leuchten, solange sie arbeiten */
-export function HouseArt({ crop }: { crop?: boolean }) {
-  const svg = useArt();
-  const html = useMemo(() => ({ __html: svg }), [svg]);
-  const ref = usePausedOffscreen<SVGSVGElement>();
-  return <svg ref={ref} className="house-art" viewBox={crop ? "36 18 896 542" : `0 0 ${W} ${H}`} aria-hidden="true" dangerouslySetInnerHTML={html} />;
-}
+const Timelapse = lazy(() => load(() => import("./Timelapse")).then((m) => ({ default: m.Timelapse })));
 
 /** Die eine Aussage zur Energie – groß über dem Haus */
-export function EnergyHeadline() {
-  const h = headline(useEnergy());
+function EnergyHeadline({ then }: { then?: Moment }) {
+  const { mapping } = useHass();
+  const now = useEnergy(), h = headline(then ? balance(then.states, mapping) : now);
   if (!h) return null;
   return (
     <a className="headline" data-tone={h.tone} href="#/energie">
       <span>{h.label}</span>
-      <b><Roll text={h.value} /></b>
+      <b>{then ? h.value : <Roll text={h.value} />}</b>
       <small>{h.sub}</small>
     </a>
   );
@@ -77,15 +43,15 @@ interface Pin {
 type Layout = Record<string, [number, number]>;
 
 const at = (x: number, y: number): [number, number] => [+((x / W) * 100).toFixed(1), +((y / H) * 100).toFixed(1)];
-// Standard auf dem Haus; der erste Raum sitzt am Fenster, das beim Heizen leuchtet
+// Standard rund ums Haus, damit Fenster, Batterie und Speicher frei bleiben
 const DEFAULT_AT: Record<string, [number, number]> = {
-  pv: at(240, 120), netz: at(850, 164), batterie: at(470, 470), warmwasser: at(690, 480), wallbox: at(150, 400), raum: at(420, 330),
+  pv: at(240, 120), netz: at(850, 164), batterie: at(470, 470), warmwasser: at(690, 480), wallbox: at(150, 400), raum: at(165, 508),
 };
 
 const samePins = (a: Pin[], b: Pin[]) => a.length === b.length && a.every((p, i) => p.id === b[i].id && p.name === b[i].name && p.value === b[i].value);
 
-/** Alle Werte, die es im Haus wirklich gibt – nie Beispielwerte. */
-function usePins(): Pin[] {
+/** Liest alle Werte, die es im Haus wirklich gibt – nie Beispielwerte. */
+function usePinReader() {
   const { mapping, rooms, infos, meta } = useHass();
   const thor = useMemo(() => acThorRoles(infos), [infos]);
   // Raumfühler (Zigbee benennt sie …_temperature / …_humidity), Strompreis und Wetter: nur einmal suchen
@@ -101,7 +67,7 @@ function usePins(): Pin[] {
     };
   }, [infos, rooms]);
 
-  return useStates((s) => {
+  return useCallback((s: HassEntities) => {
     const n = balance(s, mapping);
     const slot = (k: string) => (mapping[k] ? s[mapping[k]!] : undefined);
     const kw = (w?: number) => fmtPower(w === undefined ? undefined : Math.abs(w));
@@ -154,7 +120,7 @@ function usePins(): Pin[] {
       if (s[id] && !unavailable(s[id])) pins.push({ id, name: label, value: fmtState(s[id]), target: entity(id) });
     }
     return pins;
-  }, samePins);
+  }, [mapping, rooms, meta, thor, found]);
 }
 
 const openTarget = (t: SheetTarget) => (t.kind === "entity" ? openEntity(t.id) : t.kind === "room" ? openRoom(t.climate) : openSystem(t.id));
@@ -167,13 +133,12 @@ const ZONES: [string, string, number, number, number, number][] = [
   ["batterie", "Batterie", 540, 400, 90, 150],
   ["warmwasser", "Warmwasser", 640, 400, 100, 150],
   ["netz", "Stromnetz", 870, 290, 100, 220],
+  ["aussen", "Wetter", 806, 92, 220, 148],
 ];
-const CROP = [36, 18, 896, 542];
 
 /** Hausbild auf dem Handy: ohne Schilder, dafür öffnet jedes Bauteil seine Bedienung.
     Dieselben Blätter öffnen die Messwerte darunter – deshalb hier für Vorleseprogramme und Tastatur stumm. */
-export function HouseTap() {
-  const pins = usePins();
+function HouseTap({ view, pins }: { view: View; pins: Pin[] }) {
   const go = (id: string) => {
     haptic();
     tipDone("haus");
@@ -185,12 +150,12 @@ export function HouseTap() {
   return (
     <>
       <div className="house-tap" aria-hidden="true">
-        <HouseArt crop />
+        <HouseScene view={view} crop />
         {ZONES.filter(([id]) => (id === "raum" ? pins.some((p) => p.id.startsWith("raum:")) : pins.some((p) => p.id === id))).map(([id, label, x, y, w, h]) => (
           <button key={id} type="button" tabIndex={-1} title={label} style={{ left: `${((x - w / 2 - CROP[0]) / CROP[2]) * 100}%`, top: `${((y - h / 2 - CROP[1]) / CROP[3]) * 100}%`, width: `${(w / CROP[2]) * 100}%`, height: `${(h / CROP[3]) * 100}%` }} onClick={() => go(id)} />
         ))}
       </div>
-      <Tip id="haus">Tippe auf Dach, Auto, Fenster oder Speicher.</Tip>
+      <Tip id="haus">Tippe auf Dach, Einfahrt, Fenster oder Speicher.</Tip>
     </>
   );
 }
@@ -237,10 +202,19 @@ function useLayout(pins: Pin[]) {
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
+/** Leitungen zu verschobenen Schildern */
+function Links({ links, run }: { links: { id: string; tone: Tone; w: number; d: string }[]; run: boolean }) {
+  const [ref, scale] = useScale<HTMLDivElement>(W);
+  return (
+    <div ref={ref} className="house-links" aria-hidden="true" style={{ "--s": scale } as CSSProperties}>
+      <svg className="house-art" viewBox={`0 0 ${W} ${H}`}>{links.map((l) => <path key={l.id} className="wire" d={l.d} />)}</svg>
+      {scale > 0 && <div className="layer">{links.map((l) => <Stream key={l.id} d={l.d} w={l.w} tone={l.tone} run={run} gap={26} size={7} />)}</div>}
+    </div>
+  );
+}
+
 /** Haus mit frei platzierbaren Schildern (großer Bildschirm). Antippen öffnet die Bedienung. */
-export function House({ children }: { children?: ReactNode }) {
-  const n = useEnergy();
-  const pins = usePins();
+function House({ view, pins, action, children }: { view: View; pins: Pin[]; /** Knopf neben „Schilder anordnen“ */ action: ReactNode; children?: ReactNode }) {
   const { layout, save, reset } = useLayout(pins);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Layout | null>(null); // während des Ziehens
@@ -253,18 +227,16 @@ export function House({ children }: { children?: ReactNode }) {
   const free = pins.filter((p) => !shown[p.id]);
 
   // Ein verschobenes Schild bleibt angeschlossen: Leitung vom Bauteil zum Schild, mit derselben Energie wie am Bauteil
-  const [pv, bat, thor, car, grid] = [n.pv, n.battery, n.acthor, n.wallbox, n.grid].map(stage);
+  const { pv, battery, tank, car, grid } = view.scene;
   const links = ([
-    ["pv", [172, 222, roofZ(222) + 2], "sun", pv, false],
-    ["netz", [500, 20, 166], "grid", grid, grid < 0],
-    ["batterie", [392, 224, 40], "battery", bat, bat < 0],
-    ["warmwasser", [428, 228, 50], "heat", thor, true],
-    ["wallbox", [141, 276, 22], "car", car, true],
-  ] as [string, V3, string, number, boolean][]).flatMap(([id, part, tone, w, toPin]) => {
+    ["pv", "sun", pv, false], ["netz", "grid", grid, grid < 0], ["batterie", "battery", battery, battery < 0], ["warmwasser", "water", tank, true], ["wallbox", "car", car, true],
+  ] as [string, Tone, number, boolean][]).flatMap(([id, tone, w, toPin]) => {
     const s = shown[id], d = DEFAULT_AT[id];
     if (!s || (s[0] === d[0] && s[1] === d[1])) return [];
-    return [{ id, svg: flow(`M${((s[0] * W) / 100).toFixed(1)},${((s[1] * H) / 100).toFixed(1)} L${pt(...part)}`, tone, w, toPin) }];
+    const pin = `${((s[0] * W) / 100).toFixed(1)},${((s[1] * H) / 100).toFixed(1)}`;
+    return [{ id, tone, w: Math.abs(w), d: toPin ? `M${PARTS[id]}L${pin}` : `M${pin}L${PARTS[id]}` }];
   });
+  const [stage, seen] = useOnScreen<HTMLDivElement>();
 
   const pos = (e: PointerEvent) => {
     const r = art.current!.getBoundingClientRect();
@@ -319,15 +291,14 @@ export function House({ children }: { children?: ReactNode }) {
       <div className="house-top">
         {children}
         <div className="btn-row">
+          {!editing && action}
           {editing && <button type="button" className="btn small" onClick={reset}>Zurücksetzen</button>}
           <button type="button" className={`btn small ${editing ? "primary" : ""}`} onClick={() => setEditing(!editing)}>{editing ? "Fertig" : "Schilder anordnen"}</button>
         </div>
       </div>
-      <div className="house-stage">
-        <div ref={art}><HouseArt /></div>
-        <svg className="house-art house-links" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-          {links.map((l) => <g key={l.id} dangerouslySetInnerHTML={{ __html: l.svg }} />)}
-        </svg>
+      <div ref={stage} className="house-stage">
+        <div ref={art}><HouseScene view={view} /></div>
+        {links.length > 0 && <Links links={links} run={seen} />}
         <ul className="house-pins">
           {placed.map((p) => (
             <li
@@ -363,6 +334,38 @@ export function House({ children }: { children?: ReactNode }) {
         </div>
       )}
     </figure>
+  );
+}
+
+/** Die große Karte der Startseite: Himmel über der ganzen Karte, nachts in Nachtfarben */
+export function HouseCard({ wide }: { wide: boolean }) {
+  const scene = useScene(), pinsOf = usePinReader();
+  const [lapse, setLapse] = useState(false), [shown, setShown] = useState<Moment>();
+  // Der letzte Schritt kann noch eintreffen, nachdem der Zeitraffer schon zu ist – dann gilt trotzdem jetzt
+  const then = lapse ? shown : undefined;
+  const view = useView(scene, then), now = useStates(pinsOf, samePins);
+  const pins = useMemo(() => (then ? pinsOf(then.states) : now), [then, now, pinsOf]);
+  const opener = useRef<HTMLButtonElement>(null);
+  const open = () => {
+    haptic();
+    setShown(undefined);
+    setLapse(true);
+  };
+  const close = () => {
+    setLapse(false);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+  const play = !lapse && (
+    <button ref={opener} type="button" className="btn small lapse-open" title="Die letzten 24 Stunden abspielen" onClick={open}>
+      <Play size={16} /> {wide ? "Zeitraffer" : <span aria-label="Die letzten 24 Stunden abspielen">24 h</span>}
+    </button>
+  );
+  const { clouds, rain, snow, fog } = view.scene.weather;
+  return (
+    <section className="card hero" data-sky={view.sky.phase} data-grey={clouds > 3 || rain > 0 || snow > 0 || fog || undefined} data-lapse={lapse || undefined} data-theme={isNight(view) ? "dark" : undefined}>
+      {wide ? <House view={view} pins={pins} action={play}><EnergyHeadline then={then} /></House> : <><EnergyHeadline then={then} />{play}<HouseTap view={view} pins={pins} /></>}
+      {lapse && <Suspense fallback={<Skeleton h={124} />}><Timelapse read={(s) => [scene(s), pinsOf(s)]} show={setShown} onClose={close} /></Suspense>}
+    </section>
   );
 }
 

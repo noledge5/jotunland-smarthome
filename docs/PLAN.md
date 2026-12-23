@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 22.12.2026 · Add-on 1.5.0 · Paket-Version 11
+Stand: 23.12.2026 · Add-on 1.6.0 · Paket-Version 11
 
 ## Stand heute
 
@@ -81,6 +81,18 @@ Entscheidungen dazu:
   für `binary_sensor.jotunland_heizzeit`, in der Oberfläche (`heatingAt` in `roomPlan.ts`) für „was als Nächstes kommt“ und die Demo.
 - Boost beenden heißt: Skript anhalten **und** `jotunland_heizzeiten` auslösen, sonst bleibt es bis zum nächsten
   Wechsel zu warm. Favoriten liegen je HA-Benutzer in den Benutzerdaten (`jotunland_favoriten`).
+
+## Erledigt mit 1.6.0: Lebendes Hausbild, Zeitraffer, neuer Baukasten
+
+- Das Bild behauptet nichts, was niemand gemessen hat: Wallbox und Kessel sind im Haus noch nicht verbunden, das Auto
+  steht deshalb ohne Kabel da und der Schornstein raucht nicht. Beides lebt von selbst auf, sobald die Zuordnung steht.
+- Einzige Ausnahme: Kennt Home Assistant keine Leuchten, brennt im Dunkeln (6 bis 23 Uhr) Licht in zwei Fenstern, die
+  zu keinem Raum gehören – wenn jemand zu Hause ist.
+- Der Zeitraffer braucht den Recorder. Thermostate und Wetter holt er mit Attributen, das sind die größten Antworten.
+- `scrollIntoView` gibt in neuen Browsern ein Promise zurück. In einem `useEffect` ohne geschweifte Klammern hält React
+  es für das Aufräumen und stürzt beim Schließen ab → immer `void` davor.
+- Der Rückblick rechnet in der Oberfläche nach, was Home Assistant tun würde. Kommt im Baukasten ein Auslöser oder eine
+  Bedingung dazu, muss `simulate.ts` sie auch kennen.
 
 ## Merkzettel
 

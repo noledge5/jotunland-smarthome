@@ -5,12 +5,12 @@ Sie ist fürs Handy und den Desktop gebaut und zeigt alle Geräte an einem Ort:
 
 | Bereich | Was du siehst & steuerst |
 |---|---|
-| **Haus** | Hinweise (offene Fenster, leere Batterien, Störungen), das Haus mit laufenden Energieflüssen, Messwerte, Räume, letzte Entscheidungen der Regelungen, Schnellaktionen, Abwesend-Schalter |
+| **Haus** | Hinweise (offene Fenster, leere Batterien, Störungen), ein lebendes Hausbild mit echtem Himmel, Wetter, Füllständen und Energieflüssen, Zeitraffer der letzten 24 Stunden, Messwerte, Räume, letzte Entscheidungen der Regelungen, Schnellaktionen, Abwesend-Schalter |
 | **Heizung** | Jedes Heizkörperthermostat mit ± Solltemperatur, Modus, Fenster-offen-Hinweis und Batteriewarnung; Fröling-Kessel mit Pufferspeicher; Heizprogramm (Komfort-/Absenkzeiten) fürs Haus oder je Heizkörper, auf Wunsch am Wochenende anders; Heizen nach dem Raumfühler |
-| **Energie** | Energiefluss live, Verlauf nach Tag/Woche/Monat mit Autarkie und Ladestand, Batterie, Wallbox mit Lademodus (Aus / Sofort / PV-Überschuss / Min + PV), AC THOR / Warmwasser |
+| **Energie** | Energiefluss live mit Anteilen von Dach, Batterie und Netz, Verlauf nach Tag/Woche/Monat mit Autarkie und Ladestand, Batterie, Wallbox mit Lademodus (Aus / Sofort / PV-Überschuss / Min + PV), AC THOR / Warmwasser |
 | **Geräte** | Alle Zigbee- und sonstigen Geräte nach Raum gruppiert: Licht (mit Dimmer), Steckdosen, Rollläden, Sensoren. Antippen öffnet Bedienung, Verlauf und Umbenennen. „Neues Gerät“ koppelt Zigbee-Geräte und vergibt Name und Raum |
 | **Verlauf** | Wann AC THOR und Wallbox gelaufen sind (Zeitstrahl, Dauer, kWh) und was wann passiert ist: Automationen, Entscheidungen der Regelungen, Eingriffe von Hand |
-| **Automationen** | Eigene Automationen bauen (Wenn → Nur wenn → Dann, mit Vorlagen; Taster und Fernbedienungen per Tastendruck erkannt), an/aus und manuell auslösen, Skripte starten, alle Stellschrauben (Temperaturen, Zeiten, Ladestrom …) |
+| **Automationen** | Eigene Abläufe bauen (Wenn → Nur wenn → Dann, mit geführten Vorlagen; Taster und Fernbedienungen per Tastendruck erkannt), Rückblick auf die letzten sieben Tage, letzte Läufe mit Grund, an/aus und manuell auslösen, Skripte starten, alle Stellschrauben (Temperaturen, Zeiten, Ladestrom …) |
 | **Einrichtung** | Assistent mit Ein-Klick-Aktionen, automatische Geräteerkennung und Zuordnung, Namens- und Raumvorschläge, Installation der Automationen |
 
 Jotunland läuft als Home-Assistant-Add-on und spricht über die WebSocket-API mit

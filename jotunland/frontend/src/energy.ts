@@ -53,6 +53,44 @@ export function useEnergy(): EnergyNumbers {
 /** unter dieser Leistung gilt ein Weg als ruhig (Messrauschen) */
 export const QUIET_W = 50;
 
+/** Wer gerade wen versorgt, in Watt */
+export interface Flows {
+  pvHouse: number;
+  pvBattery: number;
+  pvGrid: number;
+  batteryHouse: number;
+  batteryGrid: number;
+  gridHouse: number;
+  gridBattery: number;
+}
+
+/** Sonnenstrom geht zuerst ins Haus, dann in die Batterie, der Rest ins Netz. Was dem Haus fehlt, kommt erst aus der Batterie, dann aus dem Netz. */
+export function flows(n: EnergyNumbers): Flows {
+  const plus = (v?: number) => Math.max(0, v ?? 0);
+  const pv = plus(n.pv), use = plus(n.consumption), give = plus(n.battery), load = plus(-(n.battery ?? 0)), take = plus(n.grid);
+  const pvHouse = Math.min(pv, use), pvBattery = Math.min(pv - pvHouse, load);
+  const batteryHouse = Math.min(give, use - pvHouse);
+  const gridHouse = Math.min(take, use - pvHouse - batteryHouse);
+  return {
+    pvHouse, pvBattery, pvGrid: Math.min(pv - pvHouse - pvBattery, plus(-(n.grid ?? 0))),
+    batteryHouse, batteryGrid: Math.min(give - batteryHouse, plus(-(n.grid ?? 0))),
+    gridHouse, gridBattery: Math.min(take - gridHouse, load - pvBattery),
+  };
+}
+
+export type Source = "pv" | "battery" | "grid";
+/** Woher der Verbrauch gerade kommt, in ganzen Prozent, die zusammen 100 ergeben – leer, wenn kaum etwas läuft */
+export function mix(n: EnergyNumbers): { from: Source; share: number }[] {
+  const f = flows(n), parts = [["pv", f.pvHouse], ["battery", f.batteryHouse], ["grid", f.gridHouse]] as [Source, number][];
+  const all = parts.reduce((a, [, w]) => a + w, 0);
+  if (all < QUIET_W) return [];
+  const list = parts.map(([from, w]) => ({ from, share: Math.round((w / all) * 100) })).filter((x) => x.share > 0);
+  // Rundungsrest beim größten Anteil: 33 + 33 + 33 wären sonst 99
+  const top = list.reduce((a, b) => (b.share > a.share ? b : a));
+  top.share += 100 - list.reduce((a, x) => a + x.share, 0);
+  return list;
+}
+
 export interface Headline {
   tone: "sun" | "battery" | "grid";
   label: string;
@@ -77,7 +115,7 @@ export function headline(n: EnergyNumbers): Headline | null {
       sub: [toBattery >= QUIET_W && `${fmtPower(toBattery)} in die Batterie`, toGrid >= QUIET_W && `${fmtPower(toGrid)} ins Netz`].filter(Boolean).join(" · "),
     };
   if (bat >= QUIET_W) return { tone: "battery", label: "Aus der Batterie", value: fmtPower(bat), sub: "Das Haus braucht gerade kein Netz" };
-  return { tone: "sun", label: "Selbst versorgt", value: fmtPower(n.consumption), sub: "Der ganze Verbrauch kommt gerade vom Dach" };
+  return { tone: "sun", label: "Selbst versorgt", value: fmtPower(n.consumption), sub: "Der ganze Verbrauch kommt vom Dach" };
 }
 
 /* --------------------------------------------------------------- Verlauf ---- */

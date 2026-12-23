@@ -1,51 +1,133 @@
-import { lazy, useEffect, useMemo, useState } from "react";
-import { Play, Plus, ScrollText, SlidersHorizontal, Workflow } from "lucide-react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Car, ChevronRight, Droplets, PencilLine, Play, Plus, ScrollText, SlidersHorizontal, Thermometer, TriangleAlert, Workflow, type LucideIcon } from "lucide-react";
 import { load } from "../load";
 import { useHass } from "../ha/HassContext";
-import { useEntityById } from "../ha/store";
+import { store, useEntityById, useStates } from "../ha/store";
+import { entitiesOf, ID_PREFIX, parse, suggestAlias, type Config, type Model } from "../automation";
+import { draftStore, freshStore, readEdit } from "../drafts";
+import { nextStart } from "../live";
 import { INTERNAL_SCRIPT } from "../setup";
-import { ask, Card, Empty, Segments, Toggle } from "../components/ui";
+import { ask, Badge, Card, Empty, Segments, Skeleton, Toggle } from "../components/ui";
 import { HelperControl } from "../components/controls";
+import { stepIcon } from "../components/stepIcon";
 import { Fb, useConfirm, useMinute, WAIT } from "../components/feedback";
-import { name, relTime, unavailable } from "../format";
+import { name, nb, relTime, unavailable } from "../format";
 import { HOUSE_WEEKEND } from "../roomPlan";
 import type { EntityInfo } from "../discovery";
 
 const Builder = lazy(() => load(() => import("./Builder")).then((m) => ({ default: m.Builder })));
+const Ideas = lazy(() => load(() => import("./Builder")).then((m) => ({ default: m.Ideas })));
 
 const HELPER_DOMAINS = ["input_boolean", "input_number", "input_select", "input_datetime"];
 
-function AutomationRow({ id }: { id: string }) {
+/** Eigene Abläufe mitsamt Inhalt: für Symbol, nächsten Start und die Warnung, wenn ein Gerät fehlt */
+function useModels(list: EntityInfo[]): Record<string, Model | null> {
+  const { ws } = useHass();
+  const [out, setOut] = useState<Record<string, Model | null>>({});
+  const fresh = freshStore.use();
+  const ids = list.map((i) => i.id).join();
+  useEffect(() => {
+    let stopped = false;
+    if (ids) void Promise.all(ids.split(",").map((entity_id) => ws<{ config: Config | null }>({ type: "automation/config", entity_id }).then((r) => [entity_id, r.config && parse(r.config)] as const, () => [entity_id, null] as const))).then((x) => !stopped && setOut(Object.fromEntries(x)));
+    return () => void (stopped = true);
+  }, [ws, ids, fresh]);
+  return out;
+}
+
+/** Was in der Zeile unter dem Namen steht: nächster Start, sonst der letzte */
+function useWhen(id: string, m?: Model | null): string[] {
+  return useStates((s) => {
+    const t = m?.triggers.find((x) => x.k === "sun" || x.k === "time"), last = s[id]?.attributes.last_triggered as string | null | undefined;
+    const next = t && s[id]?.state === "on" ? nextStart(t, s, Date.now()) : undefined;
+    return [next ?? "", last ? `zuletzt ${relTime(last)}` : next ? "" : "noch nie gelaufen"].filter(Boolean);
+  });
+}
+
+function AutomationRow({ id, icon, m }: { id: string; icon?: LucideIcon; m?: Model | null }) {
   const { callService, notify } = useHass();
   const e = useEntityById(id);
   const fb = useConfirm<boolean>();
+  const when = useWhen(id, m);
+  const gone = useStates((s) => (m ? [...m.triggers, ...m.conditions, ...m.actions].flatMap(entitiesOf).find((x) => !s[x]) : undefined));
+  const key = String(e?.attributes.id ?? "");
+  const fresh = freshStore.use() === key && !!key;
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!fresh) return;
+    row.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const t = window.setTimeout(() => freshStore.set(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [fresh]);
   if (!e) return null;
   const on = fb.sending ? !!fb.value : e.state === "on";
   const run = async () => {
     if (!(await ask({ title: "Jetzt ausführen?", text: `„${name(e)}“ läuft sofort, ohne die eigenen Bedingungen zu prüfen (zum Beispiel Uhrzeit oder Lademodus).`, action: "Ausführen" }))) return;
-    callService("automation", "trigger", { entity_id: id }).then(() => notify("Automation ausgeführt", "ok"), () => undefined);
+    callService("automation", "trigger", { entity_id: id }).then(() => notify("Ablauf gestartet", "ok"), () => undefined);
   };
+  const Icon = m?.triggers[0] ? stepIcon(m.triggers[0]) : icon;
+  const open = !!key.startsWith(ID_PREFIX) && !!readEdit(key);
+  // „Stehlampe einschalten · Bei Sonnenuntergang“: der Anlass gehört in die zweite Zeile
+  const [title, cause] = m ? name(e).split(" · ", 2) : [name(e)];
   const text = (
     <>
-      <strong>{name(e)}</strong>
-      <small>{unavailable(e) ? "nicht erreichbar – in Home Assistant prüfen" : `zuletzt ausgelöst: ${relTime(e.attributes.last_triggered as string | null)}`} <Fb fb={fb} /></small>
+      <strong>{title}</strong>
+      <small className="parts">{unavailable(e) ? <span>nicht erreichbar – in Home Assistant prüfen</span> : [cause, ...when].filter(Boolean).map((x) => <span key={x}>{nb(x!)}</span>)}<Fb fb={fb} /></small>
+      {(gone || open) && <span className="badges">{gone && <Badge tone="warn"><TriangleAlert size={12} />Gerät fehlt</Badge>}{open && <Badge tone="info">Änderung nicht gespeichert</Badge>}</span>}
     </>
   );
   return (
-    <li>
-      {e.attributes.id ? <a className="row-text" href={`#/automationen/bearbeiten/${encodeURIComponent(String(e.attributes.id))}`}>{text}</a> : <div className="row-text">{text}</div>}
-      <button type="button" className="icon-btn" aria-label={`${name(e)} jetzt ausführen`} title="Jetzt ausführen" disabled={unavailable(e)} onClick={run}><Play size={18} /></button>
+    <li ref={row} className={on ? undefined : "is-off"} data-fresh={fresh || undefined}>
+      {Icon && <span className="icon-disc"><Icon size={18} /></span>}
+      {key ? <a className="row-text" href={`#/automationen/bearbeiten/${encodeURIComponent(key)}`}>{text}</a> : <div className="row-text">{text}</div>}
+      <button type="button" className="icon-btn run" aria-label={`${name(e)} jetzt ausführen`} title="Jetzt ausführen" disabled={unavailable(e)} onClick={run}><Play size={18} /></button>
       <Toggle on={on} busy={fb.sending} disabled={unavailable(e)} label={`${name(e)} aktiv`} onChange={(v) => fb.send(v, (s) => s[id]?.state === (v ? "on" : "off"), WAIT.schalter, "automation", v ? "turn_on" : "turn_off", { entity_id: id })} />
     </li>
   );
 }
 
+/** Eigene zuerst, dann die eingebauten nach Thema */
+function AutomationList({ list }: { list: EntityInfo[] }) {
+  const draft = draftStore.use();
+  const keyOf = (i: EntityInfo) => String(i.entity.attributes.id ?? "");
+  const own = list.filter((i) => keyOf(i).startsWith(ID_PREFIX));
+  const built = list.filter((i) => !own.includes(i) && isOurs(i)), other = list.filter((i) => !own.includes(i) && !isOurs(i));
+  const models = useModels(own);
+  const group = (title: ReactNode, items: EntityInfo[], icon?: LucideIcon) => items.length > 0 && (
+    <section className="helper-group">
+      <h2>{title}</h2>
+      <ul className="rows">{items.map((a) => <AutomationRow key={a.id} id={a.id} icon={icon} />)}</ul>
+    </section>
+  );
+  return (
+    <>
+      <Card title="Eigene Abläufe" sub={own.length ? undefined : "Noch keine. Eine Vorlage führt dich in einer Minute durch:"}>
+        {draft && (
+          <a className="chosen" href="#/automationen/neu/entwurf">
+            <span className="icon-disc"><PencilLine size={18} /></span>
+            <span><b>{draft.model.alias || suggestAlias(draft.model, store.states) || "Angefangener Ablauf"}</b><small>angefangen, noch nicht gespeichert</small></span><ChevronRight size={18} />
+          </a>
+        )}
+        {own.length > 0 ? <ul className="rows">{own.map((a) => <AutomationRow key={a.id} id={a.id} m={models[a.id]} icon={Workflow} />)}</ul> : <Suspense fallback={<Skeleton h={200} />}><Ideas /></Suspense>}
+      </Card>
+      {(built.length > 0 || other.length > 0) && (
+        <Card>
+          {GROUPS.map((t) => <Fragment key={t}>{group(t, built.filter((i) => topicOf(i.id) === t), TOPIC_ICON[t])}</Fragment>)}
+          {group("Andere in Home Assistant", other, Workflow)}
+        </Card>
+      )}
+      {!built.length && <p className="hint">Die fertigen Abläufe für Heizung, Wallbox und Warmwasser installiert der <a href="#/einrichtung">Assistent</a>.</p>}
+    </>
+  );
+}
+
 /** Stellschrauben nach Thema statt alphabetisch durcheinander */
 const TOPICS: [string, RegExp][] = [
-  ["Heizung", /heiz|komfort|eco|absenk|wochenende|abwesend|fenster|sommer|pellet/],
+  ["Heizung", /heiz|raumf|thermostat|komfort|eco|absenk|wochenende|abwesen|fenster|sommer|pellet/],
   ["Warmwasser", /warmwasser|ac_thor|acthor/],
   ["Wallbox", /wallbox|batterie|laden/],
 ];
+const GROUPS = [...TOPICS.map(([t]) => t), "Weitere"];
+const TOPIC_ICON: Record<string, LucideIcon> = { Heizung: Thermometer, Warmwasser: Droplets, Wallbox: Car, Weitere: Workflow };
 const topicOf = (id: string) => (/ac_thor|warmwasser/.test(id) ? "Warmwasser" : TOPICS.find(([, re]) => re.test(id))?.[0] ?? "Weitere");
 
 /** Reihenfolge wie beim Einstellen gedacht: Temperaturen, Zeiten, dann Schalter. Unbekanntes folgt alphabetisch. */
@@ -56,7 +138,7 @@ function HelperGroups({ list }: { list: EntityInfo[] }) {
   // Zeiten fürs Wochenende nur, wenn sie auch gelten
   const weekend = useEntityById(HOUSE_WEEKEND.an)?.state === "on";
   list = list.filter((h) => weekend || (h.id !== HOUSE_WEEKEND.start && h.id !== HOUSE_WEEKEND.ende)).sort((a, b) => rank(a.id) - rank(b.id));
-  const groups = [...TOPICS.map(([t]) => t), "Weitere"].map((t) => ({ t, items: list.filter((h) => topicOf(h.id) === t) })).filter((g) => g.items.length);
+  const groups = GROUPS.map((t) => ({ t, items: list.filter((h) => topicOf(h.id) === t) })).filter((g) => g.items.length);
   return (
     <>
       {groups.map((g) => (
@@ -69,6 +151,9 @@ function HelperGroups({ list }: { list: EntityInfo[] }) {
   );
 }
 
+// Automationen heißen in HA nach ihrem Alias – die der Hausregeln erkennt man an der festen ID
+const isOurs = (i: EntityInfo) => /^(jotunland|ac_thor)/.test(i.id.split(".")[1]) || /^(jotunland|ac_thor)/.test(String(i.entity.attributes.id ?? ""));
+
 export function Automations({ sub }: { sub: string[] }) {
   return sub[0] === "neu" || sub[0] === "bearbeiten" ? <Builder sub={sub} /> : <Lists start={sub[0] === "stellschrauben" ? "helper" : "automation"} />;
 }
@@ -80,8 +165,7 @@ function Lists({ start }: { start: string }) {
   const [scope, setScope] = useState("jotunland");
   useMinute();
   const lists = useMemo(() => {
-    // Automationen heißen in HA nach ihrem Alias – die der Hausregeln erkennt man an der festen ID
-    const mine = (i: EntityInfo) => scope === "all" || /^(jotunland|ac_thor)/.test(i.id.split(".")[1]) || /^(jotunland|ac_thor)/.test(String(i.entity.attributes.id ?? ""));
+    const mine = (i: EntityInfo) => scope === "all" || isOurs(i);
     const pick = (test: (i: EntityInfo) => boolean) => infos.filter((i) => test(i) && mine(i)).sort((a, b) => a.name.localeCompare(b.name, "de"));
     return {
       automation: pick((i) => i.domain === "automation"),
@@ -105,11 +189,7 @@ function Lists({ start }: { start: string }) {
         options={[{ value: "automation", label: "Abläufe" }, { value: "helper", label: "Stellschrauben" }, { value: "script", label: "Skripte" }]}
       />
       </div>
-      {tab === "automation" && (
-        <Card>
-          {lists.automation.length === 0 ? <Empty icon={Workflow}>Noch keine Automationen. Der <a href="#/einrichtung">Assistent</a> installiert die fertigen, eigene legst du mit „Neu“ an.</Empty> : <ul className="rows">{lists.automation.map((a) => <AutomationRow key={a.id} id={a.id} />)}</ul>}
-        </Card>
-      )}
+      {tab === "automation" && <AutomationList list={lists.automation} />}
       {tab === "helper" && (
         <Card>
           {lists.helper.length === 0 ? <Empty icon={SlidersHorizontal}>Keine Stellschrauben gefunden.</Empty> : <HelperGroups list={lists.helper} />}

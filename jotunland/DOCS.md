@@ -24,6 +24,26 @@ Automationen – am Handy und am PC.
 
 Mehr ist nicht zu tun.
 
+## Haus und Zeitraffer
+
+Das Hausbild zeigt nur, was Home Assistant wirklich meldet: Himmel und Wetter, Füllstand von Batterie und
+Warmwasserspeicher, das Auto an der Wallbox, Rauch bei brennendem Kessel. Jedes Fenster steht für einen Raum: orange
+heißt „heizt“, gelb „Licht an“, aufgeklappt „Fenster offen“. Hat ein Gerät in Home Assistant keinen Raum, entscheidet
+sein Name („Fenster Schlafzimmer“). Ein Bauteil antippen öffnet seine Bedienung.
+
+„24 h“ (am Rechner „Zeitraffer“) spielt die letzten 24 Stunden ab. Mit dem Finger auf der Kurve springst du an eine
+Stelle des Tages, das × führt zurück zu jetzt. Die Werte kommen aus dem Verlauf von Home Assistant.
+
+## Eigene Abläufe
+
+**Automationen → Neu**: eine Vorlage antippen oder leer anfangen. Ein Ablauf besteht aus *Wenn* (Auslöser),
+*Nur wenn* (Bedingungen) und *Dann* (Schritte der Reihe nach).
+
+- Der **Rückblick** rechnet mit den echten Werten der letzten sieben Tage aus, wann der Ablauf gelaufen wäre.
+- „Jetzt ausprobieren“ schaltet das Gerät wirklich, „Testmeldung schicken“ geht an alle Handys.
+- Unter **Letzte Läufe** steht, wann er lief und woran es lag, wenn nicht.
+- Abläufe aus dem Editor von Home Assistant öffnet der Baukasten nur, wenn er sie vollständig darstellen kann.
+
 ## Was die Automationen tun
 
 - **PV-Überschussladen:** Ladestrom folgt jede Minute dem Solarüberschuss, Pause

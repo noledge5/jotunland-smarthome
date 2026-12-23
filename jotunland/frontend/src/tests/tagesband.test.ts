@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clock, minutesOf, pieces } from "../components/DayBand";
+import { clock, minutesOf, pieces } from "../components/Band";
 
 describe("Tagesband", () => {
   it("rechnet Uhrzeiten hin und zurück, 24 Uhr ist 0 Uhr", () => {

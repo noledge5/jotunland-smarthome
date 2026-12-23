@@ -1,47 +1,76 @@
-import { BatteryMedium, Car, Droplets, Home, Sun, UtilityPole, type LucideIcon } from "lucide-react";
+import type { CSSProperties } from "react";
+import { Car, Droplets, Home, Sun, UtilityPole, type LucideIcon } from "lucide-react";
 import { useHass } from "../ha/HassContext";
 import { fmtNum, fmtPower } from "../format";
-import { QUIET_W, useEnergy } from "../energy";
+import { flows, mix, QUIET_W, useEnergy, type Flows, type Source } from "../energy";
+import { useCount, useOnScreen, useScale } from "./motion";
+import { Stream } from "./Stream";
 import type { Tone } from "./ui";
 import { openEntity, openSystem } from "./sheets";
 
+/* Die Punkte wandern von der Quelle zum Ziel und tragen die Farbe der Quelle: Man sieht nicht nur, wie viel fließt,
+   sondern woher es kommt. */
+
 const R = 46;
-const HUB = { x: 180, y: 160 };
+/** Reihen: Dach und Boiler, Netz und Haus, Batterie und Auto */
+const TOP = 49, MID = 174, LOW = 299, X = { left: 50, mid: 180, right: 310 };
+/** Leitung um die Ecke zwischen einem Kreis in der Mitte (oben oder unten) und einem an der Seite */
+function bend(y: number, side: "left" | "right", toMiddle?: boolean): string {
+  const up = y < MID, dir = side === "right" ? 1 : -1;
+  // Neben den geraden Leitungen her, damit sich nichts überdeckt
+  const x = X.mid + 9 * dir, line = MID + (up ? -8 : 8), edge = up ? y + 45 : y - 45, end = side === "right" ? X.right - 45 : X.left + 45;
+  const turnX = x + 34 * dir, turnY = line + (up ? -34 : 34);
+  return toMiddle ? `M${end} ${line}H${turnX}Q${x} ${line} ${x} ${turnY}V${edge}` : `M${x} ${edge}V${turnY}Q${x} ${line} ${turnX} ${line}H${end}`;
+}
+
+const ROUTES: { key: keyof Flows; d: string; tone: Tone }[] = [
+  { key: "pvBattery", d: `M${X.mid} ${TOP + R}V${LOW - R}`, tone: "sun" },
+  { key: "gridHouse", d: `M${X.left + R} ${MID}H${X.right - R}`, tone: "grid" },
+  { key: "pvGrid", d: bend(TOP, "left"), tone: "sun" },
+  { key: "pvHouse", d: bend(TOP, "right"), tone: "sun" },
+  { key: "batteryHouse", d: bend(LOW, "right"), tone: "battery" },
+  { key: "batteryGrid", d: bend(LOW, "left"), tone: "battery" },
+  // Nachts lädt der Heartbeat die Batterie aus dem Netz
+  { key: "gridBattery", d: bend(LOW, "left", true), tone: "grid" },
+];
+const SOURCE: Record<Source, { tone: Tone; text: string }> = {
+  pv: { tone: "sun", text: "Dach" },
+  battery: { tone: "battery", text: "Batterie" },
+  grid: { tone: "grid", text: "Netz" },
+};
 
 interface Node {
   key: string;
   x: number;
   y: number;
-  icon: LucideIcon;
+  icon?: LucideIcon;
   tone: Tone;
   value?: number;
   label: string;
-  /** Ladestand 0–100 als Ring */
-  ring?: number;
+  /** Ladestand 0–100: so hoch steht die Füllung */
+  level?: number;
   onClick?: () => void;
 }
 
-const speed = (w: number) => (w < 500 ? 2.2 : w < 2000 ? 1.4 : w < 5000 ? 0.9 : 0.6);
+/** Batteriezeichen mit echtem Füllstand */
+const Cell = ({ level }: { level: number }) => (
+  <g className="fl-cell" transform="translate(-10 -31)">
+    <rect x={0.75} y={0.75} width={17.5} height={11.5} rx={3} />
+    <path d="M21 5v3" />
+    <rect className="fl-charge" x={3} y={3} width={13} height={7} rx={1.4} style={{ transform: `scaleX(${Math.max(0.06, level / 100)})` }} />
+  </g>
+);
 
-/** Leitung von a nach b; Energie wandert in Pfeilrichtung */
-function Line({ d, w, tone, reverse }: { d: string; w: number; tone: Tone; reverse?: boolean }) {
-  const active = Math.abs(w) >= QUIET_W;
-  return (
-    <>
-      <path className="fl-wire" d={d} />
-      {active && <path className={`fl-dots ${reverse ? "reverse" : ""}`} data-tone={tone} d={d} style={{ animationDuration: `${speed(Math.abs(w))}s` }} />}
-    </>
-  );
-}
-
-function Circle({ n }: { n: Node }) {
+function Circle({ n, i, parts }: { n: Node; i: number; parts?: { from: Source; share: number }[] }) {
   const Icon = n.icon;
   const active = (n.value ?? 0) >= QUIET_W;
-  const len = 2 * Math.PI * R;
+  const value = useCount<SVGTextElement>(n.value, fmtPower);
+  let start = 0;
   return (
     <g
       className={`fl-node ${active ? "on" : ""} ${n.onClick ? "tap" : ""}`}
       data-tone={n.tone}
+      data-key={n.key}
       transform={`translate(${n.x} ${n.y})`}
       role={n.onClick ? "button" : undefined}
       tabIndex={n.onClick ? 0 : undefined}
@@ -54,11 +83,18 @@ function Circle({ n }: { n: Node }) {
         }
       }}
     >
-      <circle className="fl-disc" r={R} />
-      {n.ring !== undefined && <circle className="fl-ring" r={R} strokeDasharray={`${(n.ring / 100) * len} ${len}`} transform="rotate(-90)" />}
-      <Icon x={-9} y={-33} width={18} height={18} />
-      <text className="fl-value" y={6}>{fmtPower(n.value)}</text>
-      <text className="fl-label" y={23}>{n.label}</text>
+      <g className="fl-pop" style={{ animationDelay: `${i * 55}ms` }}>
+        <circle className="fl-disc" r={R} />
+        {parts?.map((p) => {
+          const at = start;
+          start += p.share;
+          // Lücke zwischen den Anteilen, damit sie nicht nur an der Farbe zu trennen sind
+          return <circle key={p.from} className="fl-share" data-tone={SOURCE[p.from].tone} r={R} pathLength={100} transform="rotate(-90)" strokeDasharray={`${p.share - (parts.length > 1 ? 1.4 : 0)} 100`} strokeDashoffset={-at} />;
+        })}
+        {n.level !== undefined ? <Cell level={n.level} /> : Icon && <Icon x={-9} y={-33} width={18} height={18} />}
+        <text ref={value} className="fl-value" y={6} />
+        <text className="fl-label" y={23}>{n.label}</text>
+      </g>
     </g>
   );
 }
@@ -66,36 +102,51 @@ function Circle({ n }: { n: Node }) {
 export function EnergyFlow() {
   const { mapping } = useHass();
   const n = useEnergy();
+  const [box, seen] = useOnScreen<HTMLDivElement>(), [svg, scale] = useScale<SVGSVGElement>(360);
+  const f = flows(n), parts = mix(n);
   const abs = (v?: number) => (v === undefined ? undefined : Math.abs(v));
-  const bat = n.battery ?? 0, grid = n.grid ?? 0;
+  const bat = n.battery ?? 0, grid = n.grid ?? 0, soc = n.batterySoc;
   const open = (slot: string) => (mapping[slot] ? () => openEntity(mapping[slot]!) : undefined);
   const withBattery = !!(mapping["energy.battery_power"] || mapping["energy.battery_soc"]);
-  const soc = n.batterySoc;
   const water = !!mapping["acthor.power"], car = !!mapping["wallbox.power"];
 
   const nodes: Node[] = [
-    { key: "pv", x: 180, y: 49, icon: Sun, tone: "sun", value: n.pv, label: "Solar", onClick: open("energy.pv_power") },
-    { key: "grid", x: 50, y: 160, icon: UtilityPole, tone: "grid", value: abs(n.grid), label: Math.abs(grid) < QUIET_W ? "Netz" : grid > 0 ? "Netzbezug" : "Einspeisung", onClick: open("energy.grid") },
-    { key: "house", x: 310, y: 160, icon: Home, tone: "house", value: n.house, label: "Haus" },
+    { key: "pv", x: X.mid, y: TOP, icon: Sun, tone: "sun", value: n.pv, label: "Solar", onClick: open("energy.pv_power") },
+    { key: "grid", x: X.left, y: MID, icon: UtilityPole, tone: "grid", value: abs(n.grid), label: Math.abs(grid) < QUIET_W ? "Netz" : grid > 0 ? "Netzbezug" : "Einspeisung", onClick: open("energy.grid") },
+    { key: "house", x: X.right, y: MID, icon: Home, tone: "house", value: n.house, label: "Haus" },
   ];
   if (withBattery)
     nodes.push({
-      key: "battery", x: 180, y: 272, icon: BatteryMedium, tone: "battery", value: abs(n.battery), ring: soc, onClick: () => openSystem("battery"),
+      key: "battery", x: X.mid, y: LOW, tone: "battery", value: abs(n.battery), level: soc ?? 0, onClick: () => openSystem("battery"),
       label: [Math.abs(bat) < QUIET_W ? (soc === undefined ? "Batterie" : "") : bat > 0 ? "entlädt" : "lädt", soc !== undefined && `${fmtNum(soc, 0)} %`].filter(Boolean).join(" · "),
     });
-  if (water) nodes.push({ key: "water", x: 310, y: 49, icon: Droplets, tone: "water", value: n.acthor, label: "Warmwasser", onClick: () => openSystem("acthor") });
-  if (car) nodes.push({ key: "car", x: 310, y: 272, icon: Car, tone: "car", value: n.wallbox, label: "Wallbox", onClick: () => openSystem("wallbox") });
+  if (water) nodes.push({ key: "water", x: X.right, y: TOP, icon: Droplets, tone: "water", value: n.acthor, label: "Warmwasser", onClick: () => openSystem("acthor") });
+  if (car) nodes.push({ key: "car", x: X.right, y: LOW, icon: Car, tone: "car", value: n.wallbox, label: "Wallbox", onClick: () => openSystem("wallbox") });
 
+  const routes = ROUTES.filter((r) => withBattery || !/battery/i.test(r.key));
+  const side = [water && { d: `M${X.right} ${MID - R}V${TOP + R}`, w: n.acthor ?? 0, tone: "water" as Tone }, car && { d: `M${X.right} ${MID + R}V${LOW - R}`, w: n.wallbox ?? 0, tone: "car" as Tone }].filter((x) => !!x);
+  const streams = [...routes.map((r) => ({ ...r, w: f[r.key] })), ...side.map((r) => ({ ...r, key: r.tone }))];
+  const viewBox = withBattery || car ? "0 0 360 348" : "0 0 360 223";
   return (
-    <svg className="flow" viewBox="0 0 360 324" role="group" aria-label="Energiefluss">
-      <Line d={`M180 ${49 + R} V${HUB.y}`} w={n.pv ?? 0} tone="sun" />
-      <Line d={`M${50 + R} 160 H${HUB.x}`} w={grid} tone="grid" reverse={grid < 0} />
-      {withBattery && <Line d={`M180 ${272 - R} V${HUB.y}`} w={bat} tone="battery" reverse={bat < 0} />}
-      <Line d={`M${HUB.x} 160 H${310 - R}`} w={n.consumption ?? 0} tone="house" />
-      {water && <Line d={`M310 ${160 - R} V${49 + R}`} w={n.acthor ?? 0} tone="water" />}
-      {car && <Line d={`M310 ${160 + R} V${272 - R}`} w={n.wallbox ?? 0} tone="car" />}
-      <circle className="fl-hub" cx={HUB.x} cy={HUB.y} r={5} />
-      {nodes.map((x) => <Circle key={x.key} n={x} />)}
-    </svg>
+    <div className="flow-box">
+      {/* Von unten nach oben: Leitungen, Strom, Pegel der Batterie, Kreise */}
+      <div ref={box} className="flow-stage" data-charge={Math.abs(bat) >= QUIET_W || undefined} style={{ "--s": scale } as CSSProperties}>
+        <svg ref={svg} className="flow" viewBox={viewBox} aria-hidden="true">
+          {[...routes.filter((r) => r.key !== "gridBattery"), ...side].map((r) => <path key={r.d} className="fl-wire" d={r.d} pathLength={1} />)}
+          {streams.map((r) => <path key={r.key} className="fl-bed" d={r.d} data-tone={r.tone} data-on={r.w >= QUIET_W || undefined} />)}
+        </svg>
+        {scale > 0 && <div className="streams" aria-hidden="true">{streams.map((r) => <Stream key={r.key} d={r.d} w={r.w} tone={r.tone} run={seen} />)}</div>}
+        {withBattery && <div className="fl-liquid" aria-hidden="true"><i style={{ transform: `translateY(${100 - (soc ?? 0)}%)` }}><i /></i></div>}
+        <svg className="flow" viewBox={viewBox} role="group" aria-label="Energiefluss">
+          {nodes.map((x, i) => <Circle key={x.key} n={x} i={i} parts={x.key === "house" ? parts : undefined} />)}
+        </svg>
+      </div>
+      {parts.length > 0 && (
+        <p className="fl-mix">
+          <span>Woher der Strom gerade kommt</span>
+          {parts.map((p) => <span key={p.from} data-tone={SOURCE[p.from].tone}><i aria-hidden="true" />{p.share} % {SOURCE[p.from].text}</span>)}
+        </p>
+      )}
+    </div>
   );
 }

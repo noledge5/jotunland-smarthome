@@ -7,6 +7,7 @@ import { fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, unavailable,
 import { linkOf } from "./feedback";
 import { acThorRoles, useWallbox } from "./systems";
 import { openEntity, openRoom, openSystem, type SheetTarget } from "./sheets";
+import { useOnScreen } from "./motion";
 import { haptic, Roll, Tip, tipDone } from "./ui";
 import { flow, H, houseSvg, pt, roofZ, W, type V3 } from "./houseArt";
 
@@ -33,23 +34,11 @@ function useArt(): string {
   return useMemo(() => houseSvg({ pv, bat, tank, car, grid, room: heating, plugged, ...sky }), [pv, bat, tank, car, grid, heating, plugged, sky]);
 }
 
-/** Bewegte Leitungen nur, solange das Bild zu sehen ist – spart Akku */
-function usePausedOffscreen<T extends Element>() {
-  const ref = useRef<T>(null);
-  useEffect(() => {
-    const el = ref.current!;
-    const o = new IntersectionObserver(([x]) => el.classList.toggle("paused", !x.isIntersecting));
-    o.observe(el);
-    return () => o.disconnect();
-  }, []);
-  return ref;
-}
-
 /** Das Haus als Bild – Bauteile leuchten, solange sie arbeiten */
 export function HouseArt({ crop }: { crop?: boolean }) {
   const svg = useArt();
   const html = useMemo(() => ({ __html: svg }), [svg]);
-  const ref = usePausedOffscreen<SVGSVGElement>();
+  const [ref] = useOnScreen<SVGSVGElement>();
   return <svg ref={ref} className="house-art" viewBox={crop ? "36 18 896 542" : `0 0 ${W} ${H}`} aria-hidden="true" dangerouslySetInnerHTML={html} />;
 }
 

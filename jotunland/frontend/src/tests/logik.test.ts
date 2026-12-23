@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
-import { balance, byDay, headline, mergeStats, rangeOf, sumUp, type Bucket } from "../energy";
+import { balance, byDay, flows, headline, mergeStats, mix, rangeOf, sumUp, type Bucket, type EnergyNumbers } from "../energy";
 import { addDays, computeRuns, mergeSamples } from "../history";
 import { shallowEqual, StateStore } from "../ha/store";
 import { downsample, holdValues } from "../components/EntitySheet";
@@ -13,6 +13,33 @@ import { fmtNum, fmtPower, fmtTargetShort } from "../format";
 const H = 3_600_000;
 const e = (id: string, state: string | number, attributes: Record<string, unknown> = {}) => ({ entity_id: id, state: String(state), attributes }) as unknown as HassEntity;
 const states = (...list: HassEntity[]): HassEntities => Object.fromEntries(list.map((x) => [x.entity_id, x]));
+
+describe("Wer wen versorgt", () => {
+  const n = (pv: number, grid: number, battery: number): EnergyNumbers => ({ pv, grid, battery, consumption: Math.max(0, pv + grid + battery) });
+  it("gibt Sonnenstrom erst dem Haus, dann der Batterie, dann dem Netz", () => {
+    expect(flows(n(9200, -2100, -2400))).toEqual({ pvHouse: 4700, pvBattery: 2400, pvGrid: 2100, batteryHouse: 0, batteryGrid: 0, gridHouse: 0, gridBattery: 0 });
+  });
+  it("erkennt, wenn der Heartbeat die Batterie aus dem Netz lädt", () => {
+    expect(flows(n(0, 3900, -3300))).toMatchObject({ gridHouse: 600, gridBattery: 3300, pvBattery: 0 });
+    expect(mix(n(0, 3900, -3300))).toEqual([{ from: "grid", share: 100 }]);
+  });
+  it("lässt nichts verschwinden: was hineingeht, kommt auch an", () => {
+    for (const [pv, grid, bat] of [[320, 180, 1450], [0, -800, 1500], [6400, 5200, 900], [2500, 3000, -3300], [0, 0, 0], [500, -500, 0]]) {
+      const x = n(pv, grid, bat), f = flows(x);
+      expect(f.pvHouse + f.pvBattery + f.pvGrid).toBeCloseTo(pv);
+      expect(f.batteryHouse + f.batteryGrid).toBeCloseTo(Math.max(0, bat));
+      expect(f.gridHouse + f.gridBattery).toBeCloseTo(Math.max(0, grid));
+      expect(f.pvHouse + f.batteryHouse + f.gridHouse).toBeCloseTo(x.consumption!);
+      expect(Object.values(f).every((w) => w >= 0)).toBe(true);
+    }
+  });
+  it("nennt Anteile, die zusammen 100 ergeben, und schweigt bei Messrauschen", () => {
+    expect(mix(n(1000, 1000, 1000)).map((x) => x.share).reduce((a, b) => a + b)).toBe(100);
+    expect(mix(n(320, 180, 1450)).map((x) => [x.from, x.share])).toEqual([["pv", 16], ["battery", 75], ["grid", 9]]);
+    expect(mix(n(0, 12, 0))).toEqual([]);
+    expect(mix({})).toEqual([]);
+  });
+});
 
 describe("Energiebilanz", () => {
   const map = { "energy.pv_power": "sensor.pv", "energy.grid": "sensor.netz", "energy.battery_power": "sensor.bat", "energy.consumption": "sensor.verbrauch", "wallbox.power": "sensor.wb" };

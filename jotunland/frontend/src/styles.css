@@ -19,7 +19,7 @@
 
   --sun: #c98500;      --sun-soft: #fbf0cf;
   --water: #2c7cb5;    --water-soft: #dcebf6;
-  --battery: #3c8f56;  --battery-soft: #dff0e0;
+  --battery: #3c8f56;  --battery-soft: #dff0e0;  --battery-fill: #bfe0c4;
   --car: #7460c9;      --car-soft: #e9e4f8;
   --heat: #c8552b;     --heat-soft: #f9e3d8;
   --grid: #71797f;     --grid-soft: #e8eaea;
@@ -47,6 +47,7 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --font: "Hanken Grotesk Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --tabs: 64px;
+  --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 100' preserveAspectRatio='none'%3E%3Cpath d='M0 5q11.5-5 23 0t23 0V100H0z'/%3E%3C/svg%3E");
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
 }
@@ -66,7 +67,7 @@
 
   --sun: #cf911a;      --sun-soft: #362a10;
   --water: #3f93d1;    --water-soft: #152c3d;
-  --battery: #45a06a;  --battery-soft: #17301f;
+  --battery: #45a06a;  --battery-soft: #17301f;  --battery-fill: #23492f;
   --car: #8d7ae0;      --car-soft: #282342;
   --heat: #e0693a;     --heat-soft: #3b2015;
   --grid: #8f999f;     --grid-soft: #2a2f30;
@@ -384,7 +385,7 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .house-art .wire { fill: none; stroke: var(--art-wire); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .house-art .dots { fill: none; stroke: var(--surface); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 0 18; animation: house-dots 1.4s linear infinite; }
 .house-art .dots.fill { stroke: var(--t); stroke-width: 7; }
-.house-art .reverse, .fl-dots.reverse { animation-direction: reverse; }
+.house-art .reverse { animation-direction: reverse; }
 .house-art.paused .dots { animation-play-state: paused; }
 .house-art .rays { stroke: var(--sun); stroke-width: 3.5; stroke-linecap: round; }
 @keyframes house-dots { to { stroke-dashoffset: -18; } }
@@ -489,21 +490,52 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .energy-side { display: contents; }
 .energy-side > :last-child:not(:only-child) { order: 1; }
 .rows strong .badge { margin-left: 8px; vertical-align: 1px; }
-.flow { display: block; width: 100%; max-width: 440px; margin: 0 auto; }
-.fl-wire { fill: none; stroke: var(--surface-3); stroke-width: 3; stroke-linecap: round; }
-.fl-dots { fill: none; stroke: var(--t); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 0 15; animation: fl 1.4s linear infinite; }
-@keyframes fl { to { stroke-dashoffset: -15; } }
-.fl-hub { fill: var(--surface-3); }
-.fl-disc { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.5; }
+.flow-box { display: grid; gap: 14px; }
+.fl-wire { fill: none; stroke: var(--surface-3); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; animation: fl-draw 0.7s 0.1s var(--ease) backwards; }
+@keyframes fl-draw { from { stroke-dashoffset: 1; } }
+.fl-bed { fill: none; stroke: var(--t-soft); stroke-width: 3; stroke-linecap: round; opacity: 0; transition: opacity 0.6s; }
+.fl-bed[data-on] { opacity: 1; }
+.flow-stage { position: relative; width: 100%; max-width: 440px; margin: 0 auto; }
+.flow { display: block; width: 100%; }
+.flow + * ~ .flow { position: absolute; inset: 0; }
+/* Ebene in den Einheiten der Zeichnung: Punkte liegen genau auf deren Leitungen */
+.streams { position: absolute; top: 0; left: 0; width: 0; height: 0; transform: scale(var(--s)); transform-origin: 0 0; pointer-events: none; }
+.stream { opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0.6s; }
+.stream[data-on] { opacity: 1; visibility: visible; }
+/* Der Kopf sitzt auf der Leitung (Drehpunkt), der Schweif verblasst nach hinten */
+.stream i { position: absolute; top: calc(var(--w) / -2); left: calc(var(--w) / -2); width: var(--w); height: var(--w); border-radius: 50%; background: var(--t); will-change: transform; }
+.stream i::before { content: ""; position: absolute; top: 50%; right: 50%; width: 18px; height: 3px; margin-top: -1.5px; border-radius: 9px; background: linear-gradient(90deg, transparent, var(--t)); opacity: 0.6; }
+.flow-stage.paused * { animation-play-state: paused !important; }
+
+.fl-pop { animation: fl-pop 0.5s var(--ease) backwards; }
+@keyframes fl-pop { from { opacity: 0; transform: scale(0.7); } }
+.fl-disc { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.5; transition: fill 0.5s, stroke 0.5s; }
 .fl-node.on .fl-disc { fill: var(--t-soft); stroke: var(--t); stroke-width: 2; }
-.fl-node svg { color: var(--muted); }
+.fl-node svg { color: var(--muted); transition: color 0.5s; }
 .fl-node.on svg { color: var(--t); }
 .fl-node.tap { cursor: pointer; outline-offset: 0; }
-.fl-ring { fill: none; stroke: var(--t); stroke-width: 5; stroke-linecap: round; }
-.fl-node .fl-ring + svg { color: var(--t); }
-.fl-node:has(.fl-ring) .fl-disc { stroke: var(--surface-3); stroke-width: 5; }
+.fl-node[data-key="house"]:has(.fl-share) .fl-disc { stroke: var(--surface); stroke-width: 5; }
+.fl-share { fill: none; stroke: var(--t); stroke-width: 5; transition: stroke-dasharray 0.8s var(--ease), stroke-dashoffset 0.8s var(--ease); }
+.fl-node[data-key="battery"] .fl-disc { fill: none; stroke: var(--t); stroke-width: 2; }
+.fl-cell { fill: none; stroke: var(--t); stroke-width: 1.5; stroke-linecap: round; }
+.fl-charge { fill: var(--t); stroke: none; transform-box: fill-box; transform-origin: left; transition: transform 1s var(--ease); }
+/* Batterie: Pegel so hoch wie der Ladestand, er schwappt, solange sie arbeitet */
+.fl-liquid { position: absolute; left: calc(var(--s) * 134px); top: calc(var(--s) * 253px); width: calc(var(--s) * 92px); height: calc(var(--s) * 92px); border-radius: 50%; overflow: hidden; background: var(--battery-soft); animation: fl-pop 0.5s 0.16s var(--ease) backwards; }
+.fl-liquid > i { position: absolute; inset: 0; transition: transform 1s var(--ease); }
+.fl-liquid > i > i { position: absolute; top: calc(var(--s) * -5px); left: 0; width: 200%; height: 110%; background: var(--battery-fill); -webkit-mask: var(--wave) 0 0 / 25% 100%; mask: var(--wave) 0 0 / 25% 100%; animation: fl-wave 4s linear infinite paused; }
+.flow-stage[data-charge] .fl-liquid > i > i { animation-play-state: running; }
+@keyframes fl-wave { from { transform: translateX(-50%); } }
 .fl-value { font: 720 14.5px var(--font); fill: var(--ink); text-anchor: middle; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .fl-label { font: 550 12px var(--font); fill: var(--muted); text-anchor: middle; }
+.fl-mix { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 18px; color: var(--muted); font-size: 14px; }
+.fl-mix > :first-child { flex-basis: 100%; text-align: center; }
+@media (max-width: 359px) { .fl-mix { column-gap: 10px; font-size: 13px; } .fl-mix span[data-tone] { gap: 5px; } }
+.fl-mix span[data-tone] { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.fl-mix i { width: 9px; height: 9px; border-radius: 50%; background: var(--t); }
+@media (hover: hover) {
+  /* Zeigen auf eine Quelle lässt nur ihren Strom stehen */
+  .flow-stage:has([data-key="pv"]:hover) .stream:not([data-tone="sun"]), .flow-stage:has([data-key="battery"]:hover) .stream[data-tone="grid"], .flow-stage:has([data-key="grid"]:hover) .stream[data-tone="battery"] { opacity: 0.15; transition-duration: 0.2s; }
+}
 
 .range-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; }
 .range-bar .segments { flex: 1 1 230px; max-width: 420px; }

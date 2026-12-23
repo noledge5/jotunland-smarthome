@@ -278,7 +278,7 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     set("sensor.envoy_122301_current_net_power_consumption", Math.round(net));
     set("sensor.wallbox_leistung", Math.round(wb));
     set("sensor.jotunland_pv_ueberschuss", Math.max(0, Math.round(pv - house - laden)));
-    set("sensor.wallbox_status", wb > 0 ? "Lädt" : "Bereit");
+    set("sensor.wallbox_status", wb > 0 ? "Lädt" : "Angesteckt");
     set("sensor.ac_thor_leistung", Math.round(thor));
     set("sensor.ac_thor_temperatur", Math.round((temp + thor / 60000) * 10) / 10);
     set("sun.sun", sim.day ? "above_horizon" : "below_horizon", sunAt(Date.now()));

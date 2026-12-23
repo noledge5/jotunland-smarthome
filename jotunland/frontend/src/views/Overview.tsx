@@ -8,7 +8,7 @@ import { ask, Card, Guard, haptic, Roll, type Tone } from "../components/ui";
 import { Favorites } from "../components/Favorites";
 import { LightsOff, useLightsOn } from "../components/controls";
 import { BOOST, boostUntil } from "../roomPlan";
-import { EnergyHeadline, House, HouseTap, useWeather } from "../components/House";
+import { HouseCard, useWeather } from "../components/House";
 import { StatusLine, useConfirm, useMinute, WAIT } from "../components/feedback";
 import { batteryState, useAcThorStatus, useWallbox } from "../components/systems";
 import { openEntity, openRoom, openSystem } from "../components/sheets";
@@ -214,7 +214,7 @@ function QuickActions() {
 }
 
 export function Overview() {
-  const wide = useMedia("(min-width: 1080px)");
+  const wide = useMedia("(min-width: 1280px)"); // darunter stünden die Schilder am Haus übereinander
   const part = (label: string, el: ReactNode) => <Guard name={label}>{el}</Guard>;
   return (
     <div className="view">
@@ -222,7 +222,7 @@ export function Overview() {
       {part("Hinweise", <Alerts />)}
       <div className="home-grid">
         <div className="home-main">
-          {part("Das Haus", wide ? <section className="card hero"><House><EnergyHeadline /></House></section> : <section className="card hero"><EnergyHeadline /><HouseTap /></section>)}
+          {part("Das Haus", <HouseCard wide={wide} />)}
           {part("Messwerte", <Metrics />)}
         </div>
         <div className="home-side">

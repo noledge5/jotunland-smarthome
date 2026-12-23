@@ -135,7 +135,7 @@ export function EnergyFlow() {
           {[...routes.filter((r) => r.key !== "gridBattery"), ...side].map((r) => <path key={r.d} className="fl-wire" d={r.d} pathLength={1} />)}
           {streams.map((r) => <path key={r.key} className="fl-bed" d={r.d} data-tone={r.tone} data-on={r.w >= QUIET_W || undefined} />)}
         </svg>
-        {scale > 0 && <div className="streams" aria-hidden="true">{streams.map((r) => <Stream key={r.key} d={r.d} w={r.w} tone={r.tone} run={seen} />)}</div>}
+        {scale > 0 && <div className="layer" aria-hidden="true">{streams.map((r) => <Stream key={r.key} d={r.d} w={r.w} tone={r.tone} run={seen} />)}</div>}
         {withBattery && <div className="fl-liquid" aria-hidden="true"><i style={{ transform: `translateY(${100 - (soc ?? 0)}%)` }}><i /></i></div>}
         <svg className="flow" viewBox={viewBox} role="group" aria-label="Energiefluss">
           {nodes.map((x, i) => <Circle key={x.key} n={x} i={i} parts={x.key === "house" ? parts : undefined} />)}

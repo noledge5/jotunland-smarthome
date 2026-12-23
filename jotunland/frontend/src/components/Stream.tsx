@@ -27,12 +27,13 @@ function trackOf(d: string): Track {
     return { offset: i / n, opacity: Math.min(1, at / 7, (length - at) / 5), transform: `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) rotate(${turn.toFixed(1)}deg)` };
   });
   const track = { length, frames };
+  if (tracks.size > 60) tracks.clear(); // beim Verschieben der Schilder entsteht laufend eine neue Strecke
   tracks.set(d, track);
   return track;
 }
 
 /** Mehr Leistung = schneller und dicker. d in den Einheiten der Zeichnung, deren Maßstab die Ebene darüber setzt. */
-export function Stream({ d, w, tone, run, gap = 34 }: { d: string; w: number; tone: Tone; /** sichtbar */ run: boolean; gap?: number }) {
+export function Stream({ d, w, tone, run, gap = 34, size = 4.5 }: { d: string; w: number; tone: Tone; /** sichtbar */ run: boolean; gap?: number; /** Punkt bei kleiner Leistung */ size?: number }) {
   const on = w >= QUIET_W;
   const ref = useRef<HTMLDivElement>(null), list = useRef<Animation[]>([]);
   const track = useMemo(() => trackOf(d), [d]);
@@ -63,7 +64,7 @@ export function Stream({ d, w, tone, run, gap = 34 }: { d: string; w: number; to
     return () => window.clearTimeout(t);
   }, [on, run, track, count]);
   return (
-    <div ref={ref} className="stream" data-tone={tone} data-on={on || undefined} style={{ "--w": `${(4.5 + Math.min(1, w / 5000) * 3).toFixed(1)}px` } as CSSProperties}>
+    <div ref={ref} className="stream" data-tone={tone} data-on={on || undefined} style={{ "--w": `${(size + Math.min(1, w / 5000) * 3).toFixed(1)}px` } as CSSProperties}>
       {ever.current && Array.from({ length: count }, (_, i) => <i key={i} />)}
     </div>
   );

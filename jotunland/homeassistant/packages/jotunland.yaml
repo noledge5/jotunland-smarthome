@@ -1,4 +1,4 @@
-# jotunland-package-version: 11
+# jotunland-package-version: 12
 # =============================================================================
 #  Jotunland – Home-Assistant-Paket
 #  Helfer, Automationen und Skripte für PV-Überschussladen, Heizzeiten,
@@ -57,6 +57,33 @@ input_select:
       - Sofort
       - PV-Überschuss
       - Min + PV
+  # Welche Feiertage Heizzeiten wie am Wochenende bekommen. Nach der Installation gilt die erste Zeile
+  jotunland_feiertage:
+    name: Feiertage wie Wochenende
+    icon: mdi:party-popper
+    options:
+      - Bundesweite
+      - Keine
+      - Baden-Württemberg
+      - Bayern
+      - Bayern (katholische Gemeinde)
+      - Bayern (Stadt Augsburg)
+      - Berlin
+      - Brandenburg
+      - Bremen
+      - Hamburg
+      - Hessen
+      - Mecklenburg-Vorpommern
+      - Niedersachsen
+      - Nordrhein-Westfalen
+      - Rheinland-Pfalz
+      - Saarland
+      - Sachsen
+      - Sachsen (katholische Gemeinde)
+      - Sachsen-Anhalt
+      - Schleswig-Holstein
+      - Thüringen
+      - Thüringen (katholische Gemeinde)
 
 input_number:
   jotunland_wallbox_min_ampere:
@@ -117,7 +144,7 @@ input_datetime:
     name: Absenken ab
     has_date: false
     has_time: true
-  # Samstag und Sonntag, nur wenn input_boolean.jotunland_wochenende an ist
+  # Samstag, Sonntag und Feiertage, nur wenn input_boolean.jotunland_wochenende an ist
   jotunland_wochenende_start:
     name: Heizen ab (Wochenende)
     has_date: false
@@ -176,14 +203,63 @@ template:
           {% set maximal = states('input_number.jotunland_wallbox_max_ampere') | float(16) %}
           {{ [ (ueberschuss / (230 * phasen)) | round(0, 'floor'), maximal ] | min | int }}
 
-      # Was für welches Thermostat gerade gilt: {climate.…: {soll, komfort, eigen, zeit, warm, seit}}.
+      # Feiertage von letztem bis nächstem Jahr: {'2026-12-25': '1. Weihnachtstag', …}. Steht vor dem Heizplan,
+      # damit der beim Start schon damit rechnet. Eine Zahl heißt: so viele Tage nach Ostersonntag. Ohne Länder
+      # gilt der Tag überall. Ostersonntag und Pfingstsonntag fehlen, sonntags gilt ohnehin das Wochenende.
+      # Die Tabelle liest auch die Demo der Oberfläche (src/holidays.ts), deshalb gültiges JSON.
+      - name: Jotunland Feiertage
+        unique_id: jotunland_feiertage
+        icon: mdi:party-popper
+        state: "{{ states('input_select.jotunland_feiertage') }}"
+        attributes:
+          tage: >
+            {%- set feste = [
+              ["01-01", "Neujahr"],
+              ["01-06", "Heilige Drei Könige", ["Baden-Württemberg", "Bayern", "Sachsen-Anhalt"]],
+              ["03-08", "Internationaler Frauentag", ["Berlin", "Mecklenburg-Vorpommern"]],
+              [-2, "Karfreitag"],
+              [1, "Ostermontag"],
+              ["05-01", "Tag der Arbeit"],
+              [39, "Christi Himmelfahrt"],
+              [50, "Pfingstmontag"],
+              [60, "Fronleichnam", ["Baden-Württemberg", "Bayern", "Hessen", "Nordrhein-Westfalen", "Rheinland-Pfalz", "Saarland", "Sachsen (katholische Gemeinde)", "Thüringen (katholische Gemeinde)"]],
+              ["08-08", "Augsburger Friedensfest", ["Bayern (Stadt Augsburg)"]],
+              ["08-15", "Mariä Himmelfahrt", ["Bayern (katholische Gemeinde)", "Bayern (Stadt Augsburg)", "Saarland"]],
+              ["09-20", "Weltkindertag", ["Thüringen"]],
+              ["10-03", "Tag der Deutschen Einheit"],
+              ["10-31", "Reformationstag", ["Brandenburg", "Bremen", "Hamburg", "Mecklenburg-Vorpommern", "Niedersachsen", "Sachsen", "Sachsen-Anhalt", "Schleswig-Holstein", "Thüringen"]],
+              ["11-01", "Allerheiligen", ["Baden-Württemberg", "Bayern", "Nordrhein-Westfalen", "Rheinland-Pfalz", "Saarland"]],
+              ["11-22", "Buß- und Bettag", ["Sachsen"]],
+              ["12-25", "1. Weihnachtstag"],
+              ["12-26", "2. Weihnachtstag"]
+            ] -%}
+            {%- set wahl = states('input_select.jotunland_feiertage') -%}
+            {%- set land = wahl.split(' (')[0] -%}
+            {%- set ns = namespace(t={}) -%}
+            {%- for y in range(now().year - 1, now().year + 2) if wahl not in ['Keine', 'unknown', 'unavailable'] -%}
+              {#- Ostersonntag nach Oudin, in dieser kurzen Form gültig von 2000 bis 2099 -#}
+              {%- set g = y % 19 -%}
+              {%- set h = (19 * g + 24) % 30 -%}
+              {%- set i = h - h // 28 * (1 - 29 // (h + 1) * ((21 - g) // 11)) -%}
+              {%- set ostern = strptime(y ~ '-03-28', '%Y-%m-%d') + timedelta(days=i - (y + y // 4 + i + 1) % 7) -%}
+              {%- for f in feste if f | count < 3 or wahl in f[2] or land in f[2] -%}
+                {%- set d = ostern + timedelta(days=f[0]) if f[0] is number else strptime(y ~ '-' ~ f[0], '%Y-%m-%d') -%}
+                {#- Buß- und Bettag ist der letzte Mittwoch bis zum 22. November -#}
+                {%- set d = d - timedelta(days=(d.weekday() - 2) % 7) if f[0] == '11-22' else d -%}
+                {%- set ns.t = dict(ns.t, **{d.strftime('%Y-%m-%d'): f[1]}) -%}
+              {%- endfor -%}
+            {%- endfor -%}
+            {{ ns.t }}
+
+      # Was für welches Thermostat gerade gilt: {climate.…: {soll, komfort, eigen, zeit, fest, warm, seit}}.
+      # „fest“: Name des Feiertags, wenn deshalb die Zeiten vom Wochenende gelten, sonst leer.
       # „seit“: wann der Sollwert zuletzt gewechselt hat (nach „Fenster zu“ entscheidet das)
       # Eigene Werte je Heizkörper legt die Oberfläche bei Bedarf als Helfer an:
       #   input_select.jotunland_raum_heizplan_<thermostat>   Wie das Haus / Eigene Werte / Nur von Hand
       #   input_number.jotunland_raum_komfort_<…>, …_absenkung_<…>, input_datetime.jotunland_raum_heizen_start_<…>, …_ende_<…>
       #   input_boolean.jotunland_raum_wochenende_<…>, input_datetime.jotunland_raum_wochenende_start_<…>, …_ende_<…>
       # Fehlt einer der ersten fünf, gilt der Wert fürs ganze Haus. Eigene Zeiten gelten an allen Tagen,
-      # solange für diesen Heizkörper keine Wochenendzeiten eingeschaltet sind.
+      # solange für diesen Heizkörper keine Wochenendzeiten eingeschaltet sind. Feiertage zählen zum Wochenende.
       # Eine Heizzeit gehört zu dem Tag, an dem sie beginnt: Freitag bis 1 Uhr läuft auch am Samstag bis 1 Uhr.
       # „Nur von Hand“ kommt hier nicht vor.
       # Wegen now() rechnet HA zu jeder vollen Minute neu.
@@ -196,7 +272,13 @@ template:
             {%- set ns = namespace(p={}) -%}
             {%- set alt = this.attributes.get('plan') if this is defined and this.attributes is defined else none -%}
             {%- set alt = alt if alt is mapping else {} -%}
-            {%- set jetzt = now().strftime('%H:%M:%S') -%}
+            {%- set n = now() -%}
+            {%- set g = n - timedelta(days=1) -%}
+            {%- set jetzt = n.strftime('%H:%M:%S') -%}
+            {%- set tage = state_attr('sensor.jotunland_feiertage', 'tage') -%}
+            {%- set tage = tage if tage is mapping else {} -%}
+            {%- set f1 = tage.get(n.strftime('%Y-%m-%d'), '') if n.weekday() < 5 else '' -%}
+            {%- set f0 = tage.get(g.strftime('%Y-%m-%d'), '') if g.weekday() < 5 else '' -%}
             {%- set weg = is_state('input_boolean.jotunland_abwesend', 'on') -%}
             {%- set k0 = states('input_number.jotunland_komfort_temperatur') | float(21) -%}
             {%- set a0 = states('input_number.jotunland_eco_temperatur') | float(18) -%}
@@ -205,7 +287,6 @@ template:
             {%- set w0 = is_state('input_boolean.jotunland_wochenende', 'on') -%}
             {%- set wv0 = states('input_datetime.jotunland_wochenende_start') -%}
             {%- set wb0 = states('input_datetime.jotunland_wochenende_ende') -%}
-            {%- set tag = now().weekday() -%}
             {%- for c in states.climate -%}
               {%- set o = c.object_id -%}
               {%- set art = states('input_select.jotunland_raum_heizplan_' ~ o) -%}
@@ -221,8 +302,8 @@ template:
                 {%- set wv = states('input_datetime.jotunland_raum_wochenende_start_' ~ o) if eigen else wv0 -%}
                 {%- set wb = states('input_datetime.jotunland_raum_wochenende_ende_' ~ o) if eigen else wb0 -%}
                 {%- set w = w and ':' in wv and ':' in wb -%}
-                {%- set heute = [wv, wb] if w and tag in [5, 6] else [v, b] -%}
-                {%- set gestern = [wv, wb] if w and tag in [6, 0] else [v, b] -%}
+                {%- set heute = [wv, wb] if w and (f1 or n.weekday() > 4) else [v, b] -%}
+                {%- set gestern = [wv, wb] if w and (f0 or g.weekday() > 4) else [v, b] -%}
                 {#- Ende vor Beginn heißt: über Mitternacht. Beides gleich: den ganzen Tag -#}
                 {%- set rest = gestern[0] > gestern[1] and jetzt < gestern[1] -%}
                 {%- set warm = rest or heute[0] == heute[1] or (heute[0] <= jetzt and (jetzt < heute[1] or heute[0] > heute[1])) -%}
@@ -231,7 +312,7 @@ template:
                 {%- set soll = k if komfort else a -%}
                 {%- set vorher = alt.get(c.entity_id, {}) -%}
                 {%- set seit = vorher.seit if vorher.soll is defined and vorher.soll == soll and vorher.seit is defined else now().timestamp() | int -%}
-                {%- set ns.p = dict(ns.p, **{c.entity_id: {'soll': soll, 'komfort': komfort, 'eigen': eigen, 'zeit': z[0][:5] ~ '–' ~ z[1][:5], 'warm': k, 'seit': seit}}) -%}
+                {%- set ns.p = dict(ns.p, **{c.entity_id: {'soll': soll, 'komfort': komfort, 'eigen': eigen, 'zeit': z[0][:5] ~ '–' ~ z[1][:5], 'fest': (f0 if rest else f1) if w else '', 'warm': k, 'seit': seit}}) -%}
               {%- endif -%}
             {%- endfor -%}
             {{ ns.p }}
@@ -240,15 +321,18 @@ template:
       - name: Jotunland Heizzeit
         unique_id: jotunland_heizzeit
         state: >
+          {% set n = now() %}
+          {% set g = n - timedelta(days=1) %}
+          {% set tage = state_attr('sensor.jotunland_feiertage', 'tage') %}
+          {% set tage = tage if tage is mapping else {} %}
           {% set v = states('input_datetime.jotunland_heizen_start') %}
           {% set b = states('input_datetime.jotunland_heizen_ende') %}
           {% set wv = states('input_datetime.jotunland_wochenende_start') %}
           {% set wb = states('input_datetime.jotunland_wochenende_ende') %}
           {% set w = is_state('input_boolean.jotunland_wochenende', 'on') and ':' in wv and ':' in wb %}
-          {% set tag = now().weekday() %}
-          {% set heute = [wv, wb] if w and tag in [5, 6] else [v, b] %}
-          {% set gestern = [wv, wb] if w and tag in [6, 0] else [v, b] %}
-          {% set jetzt = now().strftime('%H:%M:%S') %}
+          {% set heute = [wv, wb] if w and (n.weekday() > 4 or n.strftime('%Y-%m-%d') in tage) else [v, b] %}
+          {% set gestern = [wv, wb] if w and (g.weekday() > 4 or g.strftime('%Y-%m-%d') in tage) else [v, b] %}
+          {% set jetzt = n.strftime('%H:%M:%S') %}
           {{ (gestern[0] > gestern[1] and jetzt < gestern[1]) or heute[0] == heute[1] or (heute[0] <= jetzt and (jetzt < heute[1] or heute[0] > heute[1])) }}
 
 # ------------------------------------------------------ Adapter-Skripte ----
@@ -683,7 +767,7 @@ automation:
               {%- set ns.z = dict(ns.z, **{t: p.soll}) -%}
             {%- endfor -%}
             {{ ns.z }}
-          # „Komfort 21,0 °C – Heizzeit 06:00–22:00“, eigene Pläne mit Namen dahinter
+          # „Komfort 21,0 °C – Heizzeit 08:00–23:00 (1. Weihnachtstag)“, eigene Pläne mit Namen davor
           was: >
             {%- set weg = is_state('input_boolean.jotunland_abwesend', 'on') -%}
             {%- set ns = namespace(l=[], haus=[], alle_haus=0, p=none) -%}
@@ -694,7 +778,7 @@ automation:
               {%- endif -%}
             {%- endfor -%}
             {%- macro satz(p) -%}
-              {{ 'Komfort' if p.komfort else 'Absenkung' }} {{ (p.soll | round(1) | string).replace('.', ',') }} °C – {{ 'Heizzeit ' ~ p.zeit if p.komfort else ('abwesend' if weg else 'außerhalb der Heizzeit ' ~ p.zeit) }}
+              {{ 'Komfort' if p.komfort else 'Absenkung' }} {{ (p.soll | round(1) | string).replace('.', ',') }} °C – {{ 'Heizzeit ' ~ p.zeit if p.komfort else ('abwesend' if weg else 'außerhalb der Heizzeit ' ~ p.zeit) }}{{ ' (' ~ p.fest ~ ')' if p.fest and not weg }}
             {%- endmacro -%}
             {%- if ns.p -%}
               {%- set ns.l = [(ns.haus | join(', ') ~ ': ' if ns.haus | count < ns.alle_haus else '') ~ satz(ns.p)] -%}

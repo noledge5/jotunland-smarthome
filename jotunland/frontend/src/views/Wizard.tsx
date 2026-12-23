@@ -68,7 +68,7 @@ function SecretsForm({ names }: { names: string[] }) {
 
 /** Schritt für Schritt zum fertigen Zuhause – jeder offene Punkt mit Ein-Klick-Aktion. */
 export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
-  const { status, infos, devices, addon, isDemo, callService, registryAvailable, refreshAddon } = useHass();
+  const { status, running, infos, devices, addon, isDemo, callService, registryAvailable, refreshAddon } = useHass();
   const st = useSetupState();
   const act = useSetupActions();
   const [busy, setBusy] = useState<string>();
@@ -77,17 +77,17 @@ export function Wizard({ goTo }: { goTo: (tab: string) => void }) {
   const sawDisconnect = useRef(false);
   const mode = useEntityById(HELPER_MARKER);
 
-  // Nach der Installation startet HA neu: warten, bis die Verbindung wieder steht
+  // Nach der Installation startet HA neu: warten, bis es ganz hochgefahren ist
   useEffect(() => {
     if (!restarting) return;
     if (status === "reconnecting") sawDisconnect.current = true;
-    if (status === "connected" && sawDisconnect.current && mode) {
+    if (status === "connected" && sawDisconnect.current && mode && running) {
       setRestarting(false);
       sawDisconnect.current = false;
       refreshAddon();
       setResult({ ok: true, text: "Home Assistant ist neu gestartet – die Automationen laufen. Die Startwerte werden automatisch gesetzt." });
     }
-  }, [restarting, status, mode, refreshAddon]);
+  }, [restarting, status, running, mode, refreshAddon]);
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);

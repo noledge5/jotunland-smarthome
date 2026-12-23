@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { callService as haCallService, ERR_CANNOT_CONNECT, ERR_CONNECTION_LOST, ERR_INVALID_AUTH, subscribeEntities, type Connection, type HassEntities, type HassEntity } from "home-assistant-js-websocket";
+import { callService as haCallService, ERR_CANNOT_CONNECT, ERR_CONNECTION_LOST, ERR_INVALID_AUTH, type Connection, type HassEntities, type HassEntity } from "home-assistant-js-websocket";
 import { addonApi, clearTokens, coreApi, connect, connectAddon, loadSettings, needsSetup, probeAddon, saveSettings, servedViaIngress, sessionExpired, type AddonStatus, type ConnSettings, type Method } from "./connection";
 import type { DemoHome } from "./demo";
 import type { Area, DeviceInfo, EntityMeta, RegEntity } from "./types";
 import { EMPTY_CONFIG, loadConfig, resolveMapping, resolveRooms, type JotunConfig, type Mapping, type MappingSource, type RoomConfig } from "../config";
 import { buildInfos, type EntityInfo } from "../discovery";
+import { EntityFeed, type EntityEvent } from "./entities";
+import { load } from "../load";
 import { createStore, deviceNames, onReset, store, useEntityById, useShape } from "./store";
 
 export type Status = "setup" | "connecting" | "connected" | "reconnecting" | "error";
@@ -15,6 +17,8 @@ interface HassCtx {
   error?: string;
   /** erste Zustände sind da */
   ready: boolean;
+  /** Ist Home Assistant ganz hochgefahren? Vorher stehen Regelungen still. undefined = noch unbekannt */
+  running?: boolean;
   settings: ConnSettings;
   isDemo: boolean;
   /** null = kein Add-on, undefined = wird noch geprüft */
@@ -109,6 +113,7 @@ export function errorText(err: unknown): string {
 export function HassProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<ConnSettings>(loadSettings);
   const [status, setStatus] = useState<Status>("connecting");
+  const [running, setRunning] = useState<boolean>();
   const [ready, setReady] = useState(false);
   const [addon, setAddon] = useState<AddonStatus | null | undefined>(undefined);
   const [error, setError] = useState<string>();
@@ -243,18 +248,18 @@ export function HassProvider({ children }: { children: ReactNode }) {
     let retryTimer: number | undefined;
     let flushTimer: number | undefined;
     let regTimer: number | undefined;
+    let startTimer: number | undefined;
     let lastFlush = 0;
-    let latest: HassEntities = {};
+    let latest = (): HassEntities => ({});
     const unsubs: (() => void)[] = [];
     const flush = () => {
       flushTimer = undefined;
       lastFlush = Date.now();
       if (cancelled) return;
-      store.set(latest);
+      store.set(latest());
       setReady(true);
     };
-    const onEntities = (s: HassEntities) => {
-      latest = s;
+    const onChange = () => {
       flushTimer ??= window.setTimeout(flush, Math.max(0, lastFlush + FLUSH_MS - Date.now()));
     };
     const loadAll = () => {
@@ -262,14 +267,28 @@ export function HassProvider({ children }: { children: ReactNode }) {
       loadOverrides();
       loadDecisions();
     };
+    /** Nach einem Neustart steht die Verbindung lange vor den Regelungen, manchmal Minuten */
+    const checkRunning = async (c: Connection) => {
+      window.clearTimeout(startTimer);
+      const state = await c.sendMessagePromise<{ state?: string }>({ type: "get_config" }).then((x) => x.state, () => undefined);
+      if (cancelled || !c.connected) return;
+      // Keine Auskunft heißt „läuft“: Sonst wartete der Assistent ewig
+      const up = state !== "NOT_RUNNING" && state !== "STARTING";
+      setRunning(up);
+      if (!up) startTimer = window.setTimeout(() => void checkRunning(c), 3000);
+    };
     setStatus("connecting");
     if (!tries.current) setError(undefined); // bei Wiederholung den letzten Fehler stehen lassen
 
     if (settings.mode === "demo") {
-      import("./demo").then(({ startDemo }) => {
+      load(() => import("./demo")).then(({ startDemo }) => {
         if (cancelled) return;
-        demo.current = startDemo(onEntities);
+        demo.current = startDemo((s) => {
+          latest = () => s;
+          onChange();
+        });
         setStatus("connected");
+        setRunning(true);
         loadAll();
       });
       return () => {
@@ -300,11 +319,16 @@ export function HassProvider({ children }: { children: ReactNode }) {
       .then((c) => {
         if (cancelled) return c.close();
         conn.current = c;
-        c.addEventListener("disconnected", () => !cancelled && setStatus("reconnecting"));
+        c.addEventListener("disconnected", () => {
+          if (cancelled) return;
+          setStatus("reconnecting");
+          setRunning(undefined);
+        });
         c.addEventListener("ready", () => {
           if (cancelled) return;
           setStatus("connected");
           setError(undefined);
+          void checkRunning(c);
           // während der Trennung kann sich Registry/Zuordnung geändert haben
           loadAll();
           if (isAddon) refreshAddon();
@@ -316,12 +340,16 @@ export function HassProvider({ children }: { children: ReactNode }) {
           setError(err === ERR_INVALID_AUTH ? "Anmeldung abgelaufen – bitte neu anmelden" : `Neuverbindung fehlgeschlagen (${errorText(err)})`);
           setStatus("error");
         });
-        unsubs.push(subscribeEntities(c, onEntities));
-        const listen = <T,>(cb: (ev: T) => void, type: string) =>
-          c.subscribeEvents<T>(cb, type).then(
-            (u) => void (cancelled ? u().catch(() => undefined) : unsubs.push(() => void u().catch(() => undefined))),
-            () => undefined, // ohne Admin-Rechte nur die geladenen Daten
-          );
+        const keep = (off: () => Promise<void>) => void (cancelled ? off().catch(() => undefined) : unsubs.push(() => void off().catch(() => undefined)));
+        const feed = new EntityFeed();
+        latest = feed.take;
+        c.addEventListener("ready", feed.restart);
+        const states = c.subscribeMessage<EntityEvent>((ev) => {
+          feed.add(ev);
+          onChange();
+        }, { type: "subscribe_entities" });
+        // ohne Admin-Rechte nur die geladenen Daten
+        const listen = <T,>(cb: (ev: T) => void, type: string) => c.subscribeEvents<T>(cb, type).then(keep, () => undefined);
         listen<{ data: { name?: string; message?: string }; time_fired: string }>((ev) => addDecisions([{ ...ev.data, when: Date.parse(ev.time_fired) }]), "logbook_entry");
         // Umbenannt oder angelernt (auch direkt in HA): Räume und Namen von selbst nachziehen
         const registryChanged = () => {
@@ -332,7 +360,9 @@ export function HassProvider({ children }: { children: ReactNode }) {
         tries.current = 0;
         setError(undefined);
         setStatus("connected");
+        void checkRunning(c);
         loadAll();
+        return states.then(keep);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -355,6 +385,7 @@ export function HassProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(flushTimer);
       window.clearTimeout(retryTimer);
       window.clearTimeout(regTimer);
+      window.clearTimeout(startTimer);
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
       window.removeEventListener("online", check);
@@ -467,10 +498,10 @@ export function HassProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<HassCtx>(
     () => ({
-      status, error, ready, settings, isDemo: settings.mode === "demo", addon, refreshAddon, addonApi, areas, devices, meta, infos, registryAvailable, config,
+      status, error, ready, running, settings, isDemo: settings.mode === "demo", addon, refreshAddon, addonApi, areas, devices, meta, infos, registryAvailable, config,
       mapping, mappingSource: source, overrides, rooms, areaName, callService, notify, ws, subscribe, automationApi, refreshRegistry, setOverride, applySettings,
     }),
-    [status, error, ready, settings, addon, refreshAddon, areas, devices, meta, infos, registryAvailable, config, mapping, source, overrides, rooms, areaName, callService, notify, ws, subscribe, automationApi, refreshRegistry, setOverride, applySettings],
+    [status, error, ready, running, settings, addon, refreshAddon, areas, devices, meta, infos, registryAvailable, config, mapping, source, overrides, rooms, areaName, callService, notify, ws, subscribe, automationApi, refreshRegistry, setOverride, applySettings],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

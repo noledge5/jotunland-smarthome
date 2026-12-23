@@ -29,12 +29,17 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     src/components/             ui (Grundbausteine), controls (Geräte), systems (Batterie, Wallbox, AC THOR,
                                 Kessel), charts, sheets/EntitySheet (Blätter)
     src/scene.ts                was das Hausbild zeigt, aus echten Zuständen gerechnet (Himmel, Wetter, Fenster je Raum).
-                                components/houseArt zeichnet, Sky ist der Himmel, HouseScene setzt alles zusammen,
+                                components/houseArt zeichnet, was steht; HouseScene setzt alles zusammen,
                                 House bringt Schilder und Tippflächen. Fehlt ein Wert, bleibt das Bauteil ruhig
+    src/stage/                  die Bühne malt, was sich bewegt: sky, house, flow (Maler), engine (Takt, Sparsamkeit),
+                                worker (eigener Thread, nur Chromium). Ohne React und ohne DOM – Farben nur aus INKS.
+                                components/Stage legt die Zeichenfläche hin. Jeden Maler auch in WebKit messen
     src/lapse.ts, components/Timelapse   Zeitraffer: lädt genau die Entitäten, die das Bild liest (readIds), und
                                 rechnet die Szene mit den Zuständen von damals (statesAt)
-    components/motion, Stream   Bewegung: nur transform/opacity auf eigenen HTML-Ebenen, nie laufende SVG-Attribute wie
-                                stroke-dashoffset (kostet Akku). Ohne Animation muss das Bild auch stimmen
+    components/motion, Motion   still(): Gerät oder Einstellung „Bewegung“ will Ruhe. Dauerhaft Bewegtes gehört auf die
+                                Bühne, nie in laufende CSS-Animationen oder SVG-Attribute (kostet Akku, bremst Safari).
+                                Übergänge nur mit transform/opacity. Ohne Bewegung muss das Bild auch stimmen
+    src/ha/entities.ts          empfängt Zustände (subscribe_entities), sammelt und kopiert einmal je Zeichnen
     src/automation.ts           Baukasten: Modell ↔ HA-Automation (build/parse). parse gibt null, sobald etwas nicht
                                 vollständig darstellbar ist – sonst ginge beim Speichern etwas verloren
     src/recipes.ts, drafts.ts   Vorlagen (nur für vorhandene Geräte), angefangene Abläufe (überstehen Neuladen)
@@ -51,9 +56,12 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
                                 internal/external oder local_/remote_temperature – immer über `options` wählen
     src/roomPlan.ts, components/RoomPlan   Heizplan je Heizkörper: Helfer jotunland_raum_…_<thermostat>, von der
                                 Oberfläche angelegt. sensor.jotunland_heizplan (Paket) rechnet daraus, was gilt.
-                                Wochenende: Helfer …_wochenende_…; eine Heizzeit gehört zu dem Tag, an dem sie beginnt
-    src/load.ts                 Teile nachladen (import() immer über load()): wartet, wenn der Server weg ist,
-                                lädt nur neu, wenn er eine neue Version ausliefert
+                                Wochenende: Helfer …_wochenende_…; eine Heizzeit gehört zu dem Tag, an dem sie beginnt.
+                                Feiertage: sensor.jotunland_feiertage (Paket) nach input_select.jotunland_feiertage;
+                                src/holidays.ts rechnet nur für die Demo, mit der Tabelle aus dem Paket
+    components/part, load.ts    Teile nachladen: Komponenten mit part(), alles andere mit load() – nie import() pur und
+                                nie React.lazy (dessen Platzhalter bleibt mindestens 0,3 s stehen). load() wartet, wenn
+                                der Server weg ist, und lädt nur neu, wenn er eine neue Version ausliefert
     src/favorites.ts, components/Favorites   Lieblingsgeräte der Startseite, je HA-Benutzer (frontend/set_user_data)
     components/Dial, Band       Drehregler und Tagesband (DayBand = fürs Heizprogramm); Ziehgesten nie mit dem Scrollen verwechseln (touch-action)
     src/tests/                  Unit-Tests (vitest)

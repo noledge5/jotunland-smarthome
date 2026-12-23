@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 23.12.2026 · Add-on 1.6.0 · Paket-Version 11
+Stand: 23.12.2026 · Add-on 1.7.0 · Paket-Version 12
 
 ## Stand heute
 
@@ -76,7 +76,7 @@ Entscheidungen dazu:
 
 ## Erledigt mit 1.5.0: Heizzeiten am Wochenende
 
-- Zwei Gruppen, Mo – Fr und Sa + So. Feiertage zählen als normaler Wochentag.
+- Zwei Gruppen, Mo – Fr und Sa + So. Seit 1.7.0 zählen Feiertage zur zweiten.
 - Eine Heizzeit gehört zu dem Tag, an dem sie beginnt. Dieselbe Regel steht dreimal: im Paket für den Heizplan und
   für `binary_sensor.jotunland_heizzeit`, in der Oberfläche (`heatingAt` in `roomPlan.ts`) für „was als Nächstes kommt“ und die Demo.
 - Boost beenden heißt: Skript anhalten **und** `jotunland_heizzeiten` auslösen, sonst bleibt es bis zum nächsten
@@ -94,9 +94,28 @@ Entscheidungen dazu:
 - Der Rückblick rechnet in der Oberfläche nach, was Home Assistant tun würde. Kommt im Baukasten ein Auslöser oder eine
   Bedingung dazu, muss `simulate.ts` sie auch kennen.
 
+## Erledigt mit 1.7.0: Flüssige Bewegung, Feiertage
+
+- **Warum es ruckelte:** 1.6.0 bewegte jeden Punkt, jede Wolke und jeden Tropfen als eigene HTML-Ebene mit Maske. In WebKit
+  (Safari) halbierte das die Bildrate der ganzen Seite. Jetzt malen Zeichenflächen (`src/stage/`), in Chromium in einem
+  eigenen Thread. WebKitGTK stürzte mit Thread ab, deshalb malt dort und überall sonst dieselbe Maschine auf der Seite.
+- **Warum der Strom stand:** Bittet das Gerät um weniger Bewegung, blieb das Bild wortlos stehen. Jetzt steht es da, und
+  die Einstellung „Bewegung“ geht vor. Ob das auf dem Handy des Hausherrn der Grund war, ist nicht bestätigt.
+- Neue Bewegung immer auch in WebKit messen, nicht nur in Chromium: Dort ist sie um ein Vielfaches teurer.
+- Beschriftungen in SVG nie vergrößern oder verkleinern: Der Browser setzt den Text bei jedem Bild neu. Das Öffnen der
+  Energieseite kostete dadurch sechsmal so viel Layout wie nötig.
+- `React.lazy` mit `Suspense` lässt den Platzhalter mindestens 0,3 s stehen, auch wenn alles da ist → `components/part`.
+- **Feiertage** rechnet `sensor.jotunland_feiertage` im Paket aus (Ostern nach Oudin, bis 2099 gegen die Bibliothek
+  `holidays` geprüft, alle Bundesländer). Die Oberfläche liest die fertige Liste; nur die Demo rechnet selbst, mit der
+  Tabelle aus dem Paket.
+- Zustände liest die Oberfläche über einen eigenen Empfänger (`src/ha/entities.ts`): Die Bibliothek kopierte bei jeder
+  Meldung alle Entitäten.
+
 ## Merkzettel
 
 - Echte Geräte nur nach Rückfrage schalten (CLAUDE.md). Lesen ist immer in Ordnung.
+- Ist der AC THOR beim Start von Home Assistant nicht erreichbar, wartet Home Assistant gut 5 Minuten auf Modbus. So
+  lange laufen weder Heizplan noch Automationen; Jotunland zeigt „startet noch“ (nachgestellt mit 2026.2).
 - AC-THOR-Abschaltung bleibt bei 75 °C Messwert (real ~80 °C im Puffer ist hier normal).
 - `input_number.ac_thor_max_temp_messwert`, Wallbox-Phasen und Batterie-Vorrang werden beim Aktualisieren
   nicht mehr überschrieben (seit 0.11.0).

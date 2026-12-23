@@ -10,14 +10,18 @@ import { fmtState, name, norm } from "../format";
 import { usePackageModule, useSetupActions } from "../setup";
 import { Wizard } from "./Wizard";
 import { Guides } from "../components/Guides";
+import { MotionPicker } from "../components/Motion";
 import { ThemePicker } from "./More";
 
 function ThemeTab() {
   return (
-    <Card title="Darstellung">
-      <ThemePicker />
-      <p className="hint">Gilt für diesen Browser. „Automatisch“ folgt der Hell/Dunkel-Einstellung von Handy oder Tablet.</p>
-    </Card>
+    <>
+      <Card title="Darstellung">
+        <ThemePicker />
+        <p className="hint">Gilt für diesen Browser. „Automatisch“ folgt der Hell/Dunkel-Einstellung von Handy oder Tablet.</p>
+      </Card>
+      <Card title="Bewegung"><MotionPicker /></Card>
+    </>
   );
 }
 

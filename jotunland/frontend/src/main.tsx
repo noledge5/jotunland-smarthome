@@ -5,9 +5,9 @@ import App from "./App";
 import "@fontsource-variable/hanken-grotesk/wght.css";
 import "@fontsource/sarina/latin-400.css";
 import "./styles.css";
-import { applyTheme } from "./theme";
+import { applyLook } from "./theme";
 
-applyTheme();
+applyLook();
 
 // Fehlgeschlagene Befehle zeigt die Oberfläche selbst an (Meldung unten)
 window.addEventListener("unhandledrejection", (ev) => {

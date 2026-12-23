@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.7.0
+Stromfluss und Hausbild laufen flüssig, Feiertage im Heizplan (Paket-Version 12 – nach dem Update einmal
+Einrichtung → „Aktualisieren“, sonst fehlt die Auswahl der Feiertage)
+
+**Flüssiger**
+- **Stromfluss, Wetter und Hausbild sind neu gebaut**: eine Zeichenfläche statt vieler kleiner bewegter Teile. In
+  Chrome und in der Android-App zeichnet ein eigener Thread, Tippen und Scrollen warten nicht mehr auf die Bewegung.
+  In Safari und auf dem iPhone bremste das alte Hausbild die ganze Seite, das ist vorbei
+- Die Bewegung richtet sich nach dem Gerät: Kommt es nicht mit, wird sie sparsamer. Außerhalb des Bilds und hinter
+  offenen Blättern ruht sie
+- Seiten und Blätter öffnen beim ersten Antippen spürbar schneller: Alles ist schon geladen, und eine eingebaute
+  Wartezeit von 0,3 Sekunden ist weg
+- Jede Meldung aus Home Assistant macht weniger Arbeit
+
+**Der Strom fließt nicht?**
+- Viele Handys bitten Apps um weniger Bewegung (Bedienungshilfen, Energiesparen). Jotunland sagt das jetzt direkt am
+  Bild; ein Tipp auf „Bewegen“ lässt den Strom trotzdem fließen
+- Neu unter Mehr → **Bewegung**: Automatisch, An oder Aus. Darunter steht, wie flüssig es auf diesem Gerät läuft
+- Steht das Bild still, zeigen Pfeile, wohin der Strom fließt
+
+**Heizplan**
+- **Feiertage zählen wie Samstag und Sonntag**, sobald „Am Wochenende andere Zeiten“ eingeschaltet ist, fürs Haus und
+  für Heizkörper mit eigenem Heizplan. Bundesweite Feiertage gelten gleich, mit deinem Bundesland auch die regionalen
+  (Heizung → Heizprogramm → „Sa, So, Feiertage“). Abschalten geht mit „Keine“
+- Home Assistant rechnet die Feiertage selbst aus, dafür braucht es kein Internet
+- Der Verlauf nennt den Grund: „Komfort 21,0 °C – Heizzeit 08:00–23:00 (1. Weihnachtstag)“
+
+**Behoben**
+- Geräte, die während einer Unterbrechung in Home Assistant gelöscht wurden, blieben bis zum Neuladen stehen
+- Springende Zahlen waren für einen Augenblick leer
+- Nach einem Neustart hieß es „die Automationen laufen“, obwohl Home Assistant noch hochfuhr. Jetzt steht oben
+  „Home Assistant startet noch“, bis alles da ist
+
 ## 1.6.0
 Lebendes Hausbild, animierter Energiefluss, Zeitraffer und ein neuer Baukasten (Paket-Version bleibt 11 – keine
 Neuinstallation nötig)

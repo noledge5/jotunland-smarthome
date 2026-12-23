@@ -104,7 +104,7 @@ export function RoomPlan({ climate }: { climate: string }) {
               {odd && <p className="hint bad">Die Absenktemperatur liegt über der Komforttemperatur.</p>}
             </>
           )}
-          {plan && <p className="hint" role="status">Gerade gilt: {plan.komfort ? "Komforttemperatur" : "Absenktemperatur"} {fmtTemp(plan.soll)}{away ? " (abwesend)" : ""}{next}. Von Hand Verstelltes bleibt bis {next ? "dahin" : "zum nächsten Wechsel"}.</p>}
+          {plan && <p className="hint" role="status">Gerade gilt: {plan.komfort ? "Komforttemperatur" : "Absenktemperatur"} {fmtTemp(plan.soll)}{away ? " (abwesend)" : plan.fest ? ` (${plan.fest})` : ""}{next}. Von Hand Verstelltes bleibt bis {next ? "dahin" : "zum nächsten Wechsel"}.</p>}
           {err && <p className="hint bad" role="alert">{err}</p>}
         </>
       )}

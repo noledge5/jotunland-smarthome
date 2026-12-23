@@ -1,19 +1,21 @@
-import type { CSSProperties } from "react";
+import { useMemo, useState } from "react";
 import { Car, Droplets, Home, Sun, UtilityPole, type LucideIcon } from "lucide-react";
 import { useHass } from "../ha/HassContext";
-import { fmtNum, fmtPower } from "../format";
-import { flows, mix, QUIET_W, useEnergy, type Flows, type Source } from "../energy";
-import { useCount, useOnScreen, useScale } from "./motion";
-import { Stream } from "./Stream";
+import { fmtNum, fmtPower, QUIET_W } from "../format";
+import { flows, mix, useEnergy, type Flows, type Source } from "../energy";
+import { BATTERY, R, type Current } from "../stage/flow";
+import type { Flow } from "../stage/streams";
+import { MotionHint } from "./Motion";
+import { useCount } from "./motion";
+import { Stage } from "./Stage";
 import type { Tone } from "./ui";
 import { openEntity, openSystem } from "./sheets";
 
 /* Die Punkte wandern von der Quelle zum Ziel und tragen die Farbe der Quelle: Man sieht nicht nur, wie viel fließt,
    sondern woher es kommt. */
 
-const R = 46;
 /** Reihen: Dach und Boiler, Netz und Haus, Batterie und Auto */
-const TOP = 49, MID = 174, LOW = 299, X = { left: 50, mid: 180, right: 310 };
+const TOP = 49, MID = 174, LOW = BATTERY.y, X = { left: 50, mid: BATTERY.x, right: 310 };
 /** Leitung um die Ecke zwischen einem Kreis in der Mitte (oben oder unten) und einem an der Seite */
 function bend(y: number, side: "left" | "right", toMiddle?: boolean): string {
   const up = y < MID, dir = side === "right" ? 1 : -1;
@@ -47,7 +49,7 @@ interface Node {
   tone: Tone;
   value?: number;
   label: string;
-  /** Ladestand 0–100: so hoch steht die Füllung */
+  /** Ladestand 0–100 */
   level?: number;
   onClick?: () => void;
 }
@@ -61,7 +63,7 @@ const Cell = ({ level }: { level: number }) => (
   </g>
 );
 
-function Circle({ n, i, parts }: { n: Node; i: number; parts?: { from: Source; share: number }[] }) {
+function Circle({ n, i, parts, onPoint }: { n: Node; i: number; parts?: { from: Source; share: number }[]; onPoint: (tone?: Tone) => void }) {
   const Icon = n.icon;
   const active = (n.value ?? 0) >= QUIET_W;
   const value = useCount<SVGTextElement>(n.value, fmtPower);
@@ -76,6 +78,8 @@ function Circle({ n, i, parts }: { n: Node; i: number; parts?: { from: Source; s
       tabIndex={n.onClick ? 0 : undefined}
       aria-label={`${n.label}: ${fmtPower(n.value)}`}
       onClick={n.onClick}
+      onPointerEnter={(e) => e.pointerType === "mouse" && onPoint(n.tone)}
+      onPointerLeave={() => onPoint()}
       onKeyDown={(e) => {
         if (n.onClick && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
@@ -83,7 +87,7 @@ function Circle({ n, i, parts }: { n: Node; i: number; parts?: { from: Source; s
         }
       }}
     >
-      <g className="fl-pop" style={{ animationDelay: `${i * 55}ms` }}>
+      <g className="fl-in" style={{ animationDelay: `${i * 70}ms` }}>
         <circle className="fl-disc" r={R} />
         {parts?.map((p) => {
           const at = start;
@@ -102,7 +106,7 @@ function Circle({ n, i, parts }: { n: Node; i: number; parts?: { from: Source; s
 export function EnergyFlow() {
   const { mapping } = useHass();
   const n = useEnergy();
-  const [box, seen] = useOnScreen<HTMLDivElement>(), [svg, scale] = useScale<SVGSVGElement>(360);
+  const [only, setOnly] = useState<Tone>();
   const f = flows(n), parts = mix(n);
   const abs = (v?: number) => (v === undefined ? undefined : Math.abs(v));
   const bat = n.battery ?? 0, grid = n.grid ?? 0, soc = n.batterySoc;
@@ -124,23 +128,24 @@ export function EnergyFlow() {
   if (car) nodes.push({ key: "car", x: X.right, y: LOW, icon: Car, tone: "car", value: n.wallbox, label: "Wallbox", onClick: () => openSystem("wallbox") });
 
   const routes = ROUTES.filter((r) => withBattery || !/battery/i.test(r.key));
-  const side = [water && { d: `M${X.right} ${MID - R}V${TOP + R}`, w: n.acthor ?? 0, tone: "water" as Tone }, car && { d: `M${X.right} ${MID + R}V${LOW - R}`, w: n.wallbox ?? 0, tone: "car" as Tone }].filter((x) => !!x);
-  const streams = [...routes.map((r) => ({ ...r, w: f[r.key] })), ...side.map((r) => ({ ...r, key: r.tone }))];
+  const side = [water && { key: "water", d: `M${X.right} ${MID - R}V${TOP + R}`, w: n.acthor ?? 0, tone: "water" as Tone }, car && { key: "car", d: `M${X.right} ${MID + R}V${LOW - R}`, w: n.wallbox ?? 0, tone: "car" as Tone }].filter((x) => !!x);
+  const list: Flow[] = [...routes.map((r) => ({ ...r, w: f[r.key] })), ...side];
+  const alive: Current = { flows: list, level: withBattery ? (soc ?? 0) / 100 : undefined, work: bat > QUIET_W ? -1 : bat < -QUIET_W ? 1 : 0, only: only && list.some((r) => r.tone === only && r.w >= QUIET_W) ? only : undefined };
+  const known = JSON.stringify(alive), data = useMemo(() => alive, [known]); // eslint-disable-line react-hooks/exhaustive-deps
   const viewBox = withBattery || car ? "0 0 360 348" : "0 0 360 223";
   return (
     <div className="flow-box">
-      {/* Von unten nach oben: Leitungen, Strom, Pegel der Batterie, Kreise */}
-      <div ref={box} className="flow-stage" data-charge={Math.abs(bat) >= QUIET_W || undefined} style={{ "--s": scale } as CSSProperties}>
-        <svg ref={svg} className="flow" viewBox={viewBox} aria-hidden="true">
+      {/* Von unten nach oben: Leitungen, Strom und Pegel der Batterie, Kreise */}
+      <div className="flow-stage">
+        <svg className="flow" viewBox={viewBox} aria-hidden="true">
           {[...routes.filter((r) => r.key !== "gridBattery"), ...side].map((r) => <path key={r.d} className="fl-wire" d={r.d} pathLength={1} />)}
-          {streams.map((r) => <path key={r.key} className="fl-bed" d={r.d} data-tone={r.tone} data-on={r.w >= QUIET_W || undefined} />)}
         </svg>
-        {scale > 0 && <div className="layer" aria-hidden="true">{streams.map((r) => <Stream key={r.key} d={r.d} w={r.w} tone={r.tone} run={seen} />)}</div>}
-        {withBattery && <div className="fl-liquid" aria-hidden="true"><i style={{ transform: `translateY(${100 - (soc ?? 0)}%)` }}><i /></i></div>}
+        <Stage kind="flow" data={data} width={360} />
         <svg className="flow" viewBox={viewBox} role="group" aria-label="Energiefluss">
-          {nodes.map((x, i) => <Circle key={x.key} n={x} i={i} parts={x.key === "house" ? parts : undefined} />)}
+          {nodes.map((x, i) => <Circle key={x.key} n={x} i={i} parts={x.key === "house" ? parts : undefined} onPoint={setOnly} />)}
         </svg>
       </div>
+      <MotionHint />
       {parts.length > 0 && (
         <p className="fl-mix">
           <span>Woher der Strom gerade kommt</span>

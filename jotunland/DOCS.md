@@ -53,7 +53,8 @@ Stelle des Tages, das × führt zurück zu jetzt. Die Werte kommen aus dem Verla
 - **Heizzeiten & Abwesenheit:** Komfort- oder Absenktemperatur für alle
   Heizkörper, die gerade heizen. Eigene Temperaturen und Zeiten je Heizkörper:
   Heizung → Raum antippen → Heizplan. Samstag und Sonntag
-  können andere Zeiten haben: „Am Wochenende andere Zeiten“.
+  können andere Zeiten haben: „Am Wochenende andere Zeiten“. Feiertage zählen
+  dann dazu – bundesweite, mit deinem Bundesland auch die regionalen, oder keine.
 - **Favoriten**: Haus → „Favoriten wählen“, oder den Stern im Blatt eines Geräts antippen. Gilt je Benutzer
   auf allen Geräten.
 - **Fenster offen → Heizung aus:** pro Raum mit Fensterkontakt automatisch

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Moon, Sun } from "lucide-react";
-import { useEntityById } from "../ha/store";
+import { useEntityById, useStates } from "../ha/store";
 import { fmtTemp, num, unavailable } from "../format";
-import { HOUSE_IDS, HOUSE_WEEKEND, isWeekend, PLAN_LABEL, type WeekendIds } from "../roomPlan";
+import { dayKey, hasHolidays, HOLIDAYS, holidaysOf, HOUSE_IDS, HOUSE_WEEKEND, isFree, nextHoliday, PLAN_LABEL, type WeekendIds } from "../roomPlan";
 import { Band, type Edge } from "./Band";
 import { HelperControl } from "./controls";
 import { useConfirm, useMinute, WAIT } from "./feedback";
@@ -35,6 +35,21 @@ export function DayBand({ ids, today }: { ids: BandIds; /** Band zeigt den heuti
   );
 }
 
+/** Welche Feiertage zum Wochenende zählen. Die Auswahl gilt fürs ganze Haus. */
+function HolidayChoice({ house }: { house: boolean }) {
+  const choice = useEntityById(HOLIDAYS.wahl), list = useStates(holidaysOf);
+  if (!choice) return null; // Paket vor Version 12
+  const now = new Date(), next = nextHoliday(list, now);
+  const title = next?.name.replace(". ", ".\u00a0"); // „1. Weihnachtstag“ bleibt auf einer Zeile
+  const day = next && (dayKey(next.at) === dayKey(now) ? `Heute: ${title}.` : `Als Nächstes: ${next.at.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })} (${title}).`);
+  return (
+    <>
+      <HelperControl id={HOLIDAYS.wahl} label={house ? "Feiertage dazu" : "Feiertage dazu (ganzes Haus)"} />
+      <p className="hint">{day ? `${day}${choice.state === "Bundesweite" ? " Wähle dein Bundesland, dann zählen auch die regionalen." : ""}` : "An Feiertagen unter der Woche gilt Mo – Fr."}</p>
+    </>
+  );
+}
+
 /** Heizzeiten für alle Tage, auf Wunsch getrennt nach Woche und Wochenende.
  *  onWeekend: Schalter eines Heizkörpers – seine Helfer entstehen erst beim Einschalten. */
 export function HeatingTimes({ ids = HOUSE_IDS, weekend = HOUSE_WEEKEND, onWeekend, busy }: { ids?: BandIds; weekend?: WeekendIds; onWeekend?: (on: boolean) => void; busy?: boolean }) {
@@ -42,7 +57,7 @@ export function HeatingTimes({ ids = HOUSE_IDS, weekend = HOUSE_WEEKEND, onWeeke
   // Ältere Pakete kennen kein Wochenende
   const supported = !!useEntityById(HOUSE_WEEKEND.an);
   const on = useEntityById(weekend.an)?.state === "on";
-  const now = isWeekend(new Date());
+  const list = useStates(holidaysOf), now = isFree(new Date(), list);
   const [tab, setTab] = useState(now ? "we" : "wt");
   const before = useRef(on);
   useEffect(() => {
@@ -56,8 +71,9 @@ export function HeatingTimes({ ids = HOUSE_IDS, weekend = HOUSE_WEEKEND, onWeeke
       {supported && (onWeekend
         ? <div className="helper"><span>{WEEKEND_LABEL}</span><Toggle on={busy ? !on : on} busy={busy} disabled={busy} label={WEEKEND_LABEL} onChange={onWeekend} /></div>
         : <HelperControl id={weekend.an} label={WEEKEND_LABEL} />)}
-      {on && <Segments label="Tage" value={tab} onChange={setTab} options={[{ value: "wt", label: "Mo – Fr" }, { value: "we", label: "Sa + So" }]} />}
+      {on && <Segments label="Tage" value={tab} onChange={setTab} options={[{ value: "wt", label: "Mo – Fr" }, { value: "we", label: hasHolidays(list) ? "Sa, So, Feiertage" : "Sa + So" }]} />}
       <DayBand key={we ? "we" : "wt"} ids={we ? { ...ids, start: weekend.start, ende: weekend.ende } : ids} today={!on || we === now} />
+      {we && <HolidayChoice house={!onWeekend} />}
     </>
   );
 }

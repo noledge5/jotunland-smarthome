@@ -12,9 +12,9 @@ import { HouseCard, useWeather } from "../components/House";
 import { StatusLine, useConfirm, useMinute, WAIT } from "../components/feedback";
 import { batteryState, useAcThorStatus, useWallbox } from "../components/systems";
 import { openEntity, openRoom, openSystem } from "../components/sheets";
-import { QUIET_W, useEnergy } from "../energy";
+import { useEnergy } from "../energy";
 import { useMedia } from "../media";
-import { fmtNum, fmtPower, fmtState, fmtTargetShort, fmtTemp, name, num, unavailable } from "../format";
+import { fmtNum, fmtPower, fmtState, fmtTargetShort, fmtTemp, name, num, QUIET_W, unavailable } from "../format";
 import type { RoomConfig } from "../config";
 
 const REGELUNGEN: [string, string][] = [["Jotunland AC THOR", "Warmwasser"], ["Jotunland Heizung", "Heizung"], ["Jotunland Wallbox", "Wallbox"]];

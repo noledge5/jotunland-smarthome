@@ -10,7 +10,8 @@ import { ask, haptic, Segments, Sheet } from "./ui";
 
 const round = (v: number) => Math.round(v * 100) / 100;
 /** Zeile, deren Zahl nur zum Lesen ist – steht genau über den Eingaben */
-const Line = ({ label, ct }: { label: string; ct: number }) => <p><span>{label}</span><span className="number-input"><b>{fmtNum(ct, 1)}</b><span>ct</span></span></p>;
+const Line = ({ label, ct }: { label: string; ct: number }) => <p><span>{label}</span><span className="number-input"><b>{fmtNum(ct, 2)}</b><span>ct</span></span></p>;
+const Cent = (p: { label: string; value: number | undefined; onChange: (v: number) => void }) => <NumberInput {...p} unit="ct" digits={2} />;
 const dayText = (t: number) => new Date(t).toLocaleDateString("de-DE", { day: "numeric", month: "short", year: "numeric" });
 
 /** Der nächste Monatserste, für den es noch keinen Preis gibt */
@@ -74,17 +75,18 @@ export function TariffSheet({ onClose }: { onClose: () => void }) {
       <Segments label="Art des Tarifs" value={t.art} onChange={(v) => set({ art: v as Tariff["art"] })} options={[{ value: "boerse", label: "Nach Börsenpreis" }, { value: "fest", label: "Fester Preis" }]} />
       <div className="calc" key={`${at}${t.art}`}>
         {t.art === "fest" ? (
-          <label><span>Preis je kWh</span><NumberInput label="Preis je kWh in Cent" value={t.ct} onChange={(ct) => set({ ct })} unit="ct" /></label>
+          <label><span>Preis je kWh</span><Cent label="Preis je kWh in Cent" value={t.ct} onChange={(ct) => set({ ct })} /></label>
         ) : (
           <>
             {spot !== undefined && (
               <>
                 <Line label="Börsenpreis gerade" ct={spot} />
-                <Line label="+ 19 % Mehrwertsteuer" ct={spot * (VAT - 1)} />
+                {/* so gerundet, dass die Rechnung auf den Hundertstelcent aufgeht */}
+                <Line label="+ 19 % Mehrwertsteuer" ct={round(spot * VAT) - round(spot)} />
               </>
             )}
-            <label><span>{spot === undefined ? "Aufschlag je kWh" : "+ Aufschlag"}</span><NumberInput label="Aufschlag je kWh in Cent" value={t.ct < 0 ? NaN : round(t.ct)} onChange={(ct) => set({ ct })} unit="ct" /></label>
-            {spot !== undefined && <label className="calc-sum"><span>= Gesamtpreis gerade</span><NumberInput label="Gesamtpreis gerade in Cent" value={round(spot * VAT + t.ct)} onChange={(v) => set({ ct: v - spot * VAT })} unit="ct" /></label>}
+            <label><span>{spot === undefined ? "Aufschlag je kWh" : "+ Aufschlag"}</span><Cent label="Aufschlag je kWh in Cent" value={t.ct < 0 ? NaN : round(t.ct)} onChange={(ct) => set({ ct })} /></label>
+            {spot !== undefined && <label className="calc-sum"><span>= Gesamtpreis gerade</span><Cent label="Gesamtpreis gerade in Cent" value={round(spot * VAT + t.ct)} onChange={(v) => set({ ct: v - spot * VAT })} /></label>}
           </>
         )}
       </div>
@@ -92,9 +94,9 @@ export function TariffSheet({ onClose }: { onClose: () => void }) {
         : cent(t.ct) || cent(t.einspeisung) ? <p className="hint bad" role="alert">Bitte in Cent eintragen, zum Beispiel 28,5.</p>
         : t.art === "fest" ? <p className="hint">Der Arbeitspreis mit Mehrwertsteuer, wie er auf der Rechnung steht. Der Grundpreis zählt nicht mit.</p>
         : spot !== undefined ? <p className="hint">Trag ein, was du weißt, das andere rechnet Jotunland aus: den Aufschlag aus dem Vertrag (Netzentgelt, Abgaben und Anbieter, mit Mehrwertsteuer) oder den Gesamtpreis, den die App deines Anbieters gerade zeigt.</p>
-        : <p className="hint">Netzentgelt, Abgaben und Anbieter zusammen, mit Mehrwertsteuer. {sensor ? "Der Börsenpreis ist gerade nicht erreichbar." : "Den Börsenpreis kennt Home Assistant noch nicht. Dafür gibt es die Integration „Nord Pool“ unter Einstellungen → Geräte & Dienste."}</p>}
+        : <p className="hint">Netzentgelt, Abgaben und Anbieter zusammen, mit Mehrwertsteuer. {sensor ? "Der Börsenpreis ist gerade nicht erreichbar." : <>Den Börsenpreis kennt Home Assistant noch nicht: <a href="#/einrichtung/anleitungen/strompreis">so geht’s</a>.</>}</p>}
       <div className="calc">
-        <label><span>Vergütung für eingespeisten Strom<small>freiwillig, steht in der Abrechnung des Netzbetreibers</small></span><NumberInput label="Vergütung je kWh in Cent" value={t.einspeisung} onChange={(v) => set({ einspeisung: v > 0 ? v : undefined })} unit="ct" /></label>
+        <label><span>Vergütung für eingespeisten Strom<small>freiwillig, steht in der Abrechnung des Netzbetreibers</small></span><Cent label="Vergütung je kWh in Cent" value={t.einspeisung} onChange={(v) => set({ einspeisung: v > 0 ? v : undefined })} /></label>
       </div>
       <div className="calc-foot">
         <button type="button" className="btn small" onClick={() => (setList([...list, { ...t, ab: nextFirst(list) }]), setAt(list.length))}><Plus size={16} /> Neuer Preis ab …</button>

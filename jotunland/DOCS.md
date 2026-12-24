@@ -34,6 +34,22 @@ sein Name („Fenster Schlafzimmer“). Ein Bauteil antippen öffnet seine Bedie
 „24 h“ (am Rechner „Zeitraffer“) spielt die letzten 24 Stunden ab. Mit dem Finger auf der Kurve springst du an eine
 Stelle des Tages, das × führt zurück zu jetzt. Die Werte kommen aus dem Verlauf von Home Assistant.
 
+## Stromkosten
+
+**Energie → Strompreis** zeigt, was die Kilowattstunde gerade kostet, wie es heute und morgen weitergeht und wann es am
+günstigsten ist. **Energie → Verlauf → Kosten** rechnet aus, was der Strom gekostet hat und was Sonne und Batterie
+gespart haben.
+
+- **Stromtarif eintragen** (einmal, gilt für alle im Haus): beim dynamischen Tarif den Aufschlag aus dem Vertrag oder den
+  Gesamtpreis, den die App des Anbieters gerade zeigt, sonst den festen Preis. Den Börsenpreis liefert die Integration
+  **Nord Pool**, Schritt für Schritt unter Mehr → Anleitungen.
+- **Neuer Preis ab …** trägt eine Preisänderung mit Datum ein. Für die Zeit davor gilt weiter der alte Preis.
+- **Gespart** ist, was Sonne und Batterie ins Haus geliefert haben, zum Strompreis der jeweiligen Zeit. Was das Laden der
+  Batterie aus dem Netz gekostet hat, ist abgezogen, sobald sie den Strom wieder abgibt. Warmwasser zählt nicht mit, denn
+  ohne Überschuss heizt der Kessel.
+- Gerechnet wird mit den Leistungswerten der Anlage, nicht mit dem Stromzähler, und ohne Grundpreis. Es gilt die Rechnung
+  des Anbieters.
+
 ## Eigene Abläufe
 
 **Automationen → Neu**: eine Vorlage antippen oder leer anfangen. Ein Ablauf besteht aus *Wenn* (Auslöser),

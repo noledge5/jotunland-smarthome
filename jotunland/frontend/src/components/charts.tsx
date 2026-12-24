@@ -249,8 +249,8 @@ export function BarChart({ groups, series, height = 200, format, tick, label, un
             <g key={x.key}>
               {bars.map((b, k) => {
                 const left = cx(i) - (bars.length * bw + (bars.length - 1) * 2) / 2 + k * (bw + 2);
-                // Was in einem Stapel dünner als ein Strich wäre, steht nur beim Antippen und in der Tabelle
-                const parts = b.filter((n) => (plus(x.values[n]) / top) * ih > (b.length > 1 ? 0.6 : 0));
+                // Was in einem Stapel dünner als ein Strich samt Fuge wäre, steht nur beim Antippen und in der Tabelle
+                const parts = b.filter((n, j) => (plus(x.values[n]) / top) * ih > (b.length < 2 ? 0 : j ? 2.5 : 0.6));
                 let base = PAD.t + ih;
                 return parts.map((n, j) => {
                   const full = (plus(x.values[n]) / top) * ih, gap = j ? 2 : 0, h = Math.max(1, full - gap);

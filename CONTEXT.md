@@ -28,6 +28,18 @@
 
 **Raumfühler** – ein Thermometer im Raum, nach dem ein Heizkörperthermostat regelt, statt nach seinem eingebauten Fühler am Heizkörper.
 
+**Börsenpreis** – was die Kilowattstunde an der Strombörse kostet, alle 15 Minuten neu, ohne Steuern und Netzentgelt.
+
+**Strompreis** – was die Kilowattstunde wirklich kostet, mit Mehrwertsteuer: Börsenpreis plus Aufschlag oder der feste Preis aus dem Vertrag. Der Grundpreis gehört nicht dazu.
+
+**Aufschlag** – was zum Börsenpreis dazukommt: Netzentgelt, Abgaben und Anbieter, zusammen und mit Mehrwertsteuer.
+
+**Stromtarif** – woraus sich der Strompreis ergibt (Aufschlag oder fester Preis, dazu die Vergütung) und ab wann er gilt. Einer für alle im Haus.
+
+**Vergütung** – was es für eingespeisten Strom gibt.
+
+**Gespart** – was Sonne und Batterie ins Haus geliefert haben, zum Strompreis der jeweiligen Zeit. Was das Laden der Batterie aus dem Netz gekostet hat, ist abgezogen. Warmwasser zählt nicht mit: Ohne Überschuss heizt der Kessel.
+
 **Anlernen** – ein neues Gerät ins Haus aufnehmen (Zigbee koppeln oder ein entdecktes Gerät einrichten). Nur beim Anlernen bekommt ein Gerät seinen sauberen Namen samt ID; danach ändert ein Umbenennen nur noch den Namen, weil Regelungen und Auswertungen sich auf die ID beziehen.
 
 **Meldung** – eine Nachricht von Jotunland an die Menschen im Haus: immer in Home Assistant und auf jedes Handy mit der Home-Assistant-App, nie nur auf eines.

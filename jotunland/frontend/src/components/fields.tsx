@@ -10,13 +10,13 @@ export const Field = ({ label, children, hint }: { label: string; children: Reac
 );
 
 const parse = (t: string) => (t.trim() === "" ? NaN : Number(t.trim().replace(",", ".")));
-const show = (v?: number) => (v === undefined || v === null || Number.isNaN(v) ? "" : String(v).replace(".", ","));
+const show = (v?: number, digits?: number) => (v === undefined || v === null || Number.isNaN(v) ? "" : (digits === undefined ? String(v) : v.toFixed(digits)).replace(".", ","));
 
 /** Zahl mit Komma; leer bleibt leer statt 0 */
-export function NumberInput({ value, onChange, unit, label }: { value: number | undefined; onChange: (v: number) => void; unit?: string; label: string }) {
-  const [text, setText] = useState(() => show(value));
+export function NumberInput({ value, onChange, unit, label, digits }: { value: number | undefined; onChange: (v: number) => void; unit?: string; label: string; /** feste Nachkommastellen, bis jemand tippt */ digits?: number }) {
+  const [text, setText] = useState(() => show(value, digits));
   // Von außen geändert (Linie gezogen): übernehmen. Beim Tippen bleibt „21,“ stehen
-  useLayoutEffect(() => setText((t) => (Object.is(parse(t), value ?? NaN) ? t : show(value))), [value]);
+  useLayoutEffect(() => setText((t) => (Object.is(parse(t), value ?? NaN) ? t : show(value, digits))), [value, digits]);
   return (
     <span className="number-input">
       <input

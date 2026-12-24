@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.9.0
+Stromkosten und Strompreis (Paket-Version bleibt 12 – keine Neuinstallation nötig)
+
+**Energie**
+- **Was der Strom kostet**: Der Verlauf zeigt auf Wunsch Euro statt Kilowattstunden. Für jeden Tag, jede Woche und jeden
+  Monat steht da, was der Strom aus dem Netz gekostet hat, was Sonne und Batterie gespart haben und was es fürs
+  Einspeisen gab. Das geht auch rückwirkend, soweit Home Assistant den Börsenpreis schon aufzeichnet
+- **Strompreis heute und morgen**: neue Karte mit dem Preis von jetzt, der Kurve des Tages und der günstigsten Zeit für
+  1, 2, 3 oder 5 Stunden am Stück. Die Preise für morgen kommen gegen 13 Uhr dazu
+- Dafür einmal den **Stromtarif** eintragen, er gilt für alle im Haus: den Aufschlag aus dem Vertrag oder den
+  Gesamtpreis, den die App deines Anbieters gerade zeigt. Ein fester Preis geht auch
+- Ändert sich der Preis, trägst du ihn mit „Neuer Preis ab …“ ein. Davor gilt weiter der alte
+- Lädt die Batterie aus dem Netz, zieht Jotunland das von ihrer Ersparnis ab
+
+**Außerdem**
+- Startseite: „Netz“ nennt den Preis je Kilowattstunde, solange Strom bezogen wird. Das Schild am Hausbild zeigt den
+  ganzen Strompreis statt nur den der Börse
+- Baukasten: Schwellen für den Börsenpreis lassen sich fein einstellen, zum Beispiel „unter 0,05 EUR/kWh“
+- Neue Anleitung „Börsenpreis und Stromkosten“ unter Mehr → Anleitungen
+
+**Behoben**
+- Preise in EUR/kWh waren auf eine Stelle gerundet, aus 0,144 wurde 0,1
+- Eine aufgeklappte Tabelle im Verlauf machte die ganze Seite auf dem Handy zu breit
+- Fehlten für einen Tag die ersten feinen Messwerte, blieb der Anfang der Kurve leer. Jetzt springen Stundenwerte ein
+
 ## 1.8.0
 Dimmen mit dem Taster (Paket-Version bleibt 12 – keine Neuinstallation nötig)
 

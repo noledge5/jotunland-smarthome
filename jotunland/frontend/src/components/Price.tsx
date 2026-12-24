@@ -19,6 +19,8 @@ const TariffRow = ({ onOpen }: { onOpen: () => void }) => (
 
 const LENGTHS = [1, 2, 3, 5];
 const clock = (t: number) => fmtClock(t).replace(/^0(?=\d)/, "").replace(":00", "");
+/** Ende einer Zeit: 22–24 Uhr, nicht 22–0 Uhr */
+const until = (t: number) => clock(t).replace(/^0$/, "24");
 
 /** Zeigt die Seite die Karte „Strompreis“? Bei festem Preis gibt es nichts abzuwarten */
 export function useHasPrice(): boolean {
@@ -43,9 +45,9 @@ export function PriceCard({ onTariff }: { onTariff: () => void }) {
   const hours = Number(length), here = meanPrice(list, now, now + hours * HOUR);
   const best = cheapest(list, hours, now, tomorrow), next = two ? cheapest(list, hours, tomorrow) : undefined;
   const starts = [
-    here !== undefined && { name: "Jetzt", time: `bis ${clock(now + hours * HOUR)} Uhr`, ct: here },
-    best && best.start > now && { name: "Heute", time: `${clock(best.start)}–${clock(best.end)} Uhr`, ct: best.ct },
-    next && { name: "Morgen", time: `${clock(next.start)}–${clock(next.end)} Uhr`, ct: next.ct },
+    here !== undefined && { name: "Jetzt", time: `bis ${until(now + hours * HOUR)} Uhr`, ct: here },
+    best && best.start > now && { name: "Heute", time: `${clock(best.start)}–${until(best.end)} Uhr`, ct: best.ct },
+    next && { name: "Morgen", time: `${clock(next.start)}–${until(next.end)} Uhr`, ct: next.ct },
   ].filter((x) => !!x);
   const low = Math.min(...starts.map((x) => x.ct));
   const ticks = (two ? [0, 6, 12, 18, 24, 30, 36, 42] : [0, 6, 12, 18, 24]).map((h) => {
@@ -125,7 +127,7 @@ export function Costs({ data, onTariff }: { data: EnergyHistory; onTariff: () =>
   return (
     <>
       {!priced ? (
-        <p className="empty">{mapping["energy.price"] ? "Für diesen Zeitraum hat Home Assistant keinen Börsenpreis aufgezeichnet." : <span>Dein Tarif richtet sich nach der Börse, aber Home Assistant kennt den Börsenpreis nicht. Dafür gibt es die Integration „Nord Pool“ (Einstellungen → Geräte & Dienste).</span>}</p>
+        <p className="empty">{mapping["energy.price"] ? "Für diesen Zeitraum hat Home Assistant keinen Börsenpreis aufgezeichnet." : <span>Dein Tarif richtet sich nach der Börse, aber Home Assistant kennt den Börsenpreis noch nicht: <a href="#/einrichtung/anleitungen/strompreis">so geht’s</a>.</span>}</p>
       ) : (
         <>
           <div className="kpis costs">

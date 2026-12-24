@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 24.12.2026 · Add-on 1.8.0 · Paket-Version 12
+Stand: 24.12.2026 · Add-on 1.9.0 · Paket-Version 12
 
 ## Stand heute
 
@@ -130,6 +130,21 @@ Entscheidungen dazu:
   einmal; bis dahin kann ein allgemeineres Loslassen das richtige vertreten.
 - In Stufen läuft der Ablauf mit `mode: queued`: Mit `single` ginge ein Druck verloren, der kommt, während der vorige
   Befehl noch unterwegs ist (Drehregler, langsame Brücken).
+
+## Erledigt mit 1.9.0: Stromkosten
+
+- **Am Haus noch prüfen:** Die Preise kamen beim Testen von einem nachgebauten Nord-Pool-Server, die Integration selbst
+  (Home Assistant 2026.2) war echt. Einmal eine Woche mit der Rechnung oder der App des Anbieters vergleichen.
+- Kosten sind Leistungsmittel mal Preis, je Abschnitt: ein Tag in 5-Minuten-Schritten, Woche und Monat in Stundenmitteln.
+  Derselbe Tag kann dort deshalb um ein paar Cent anders aussehen.
+- Netzstrom in der Batterie zählt erst beim Entladen, sonst stünde nach jedem günstigen Laden morgens ein Verlust da. Was
+  davon noch drinsteckt, verfolgt `costsOf` über den Ladestand und fängt dafür zwei Tage früher an.
+- Der Stromtarif liegt in den Benutzerdaten von Home Assistant (`jotunland_stromtarif`). Das Add-on meldet sich immer mit
+  demselben Benutzer an, deshalb gilt er für alle im Haus. Mit eigenem Token (`npm run dev`) ist es ein anderer.
+- Antwortet Nord Pool nicht, sagt Home Assistant das erst nach gut 20 Sekunden. Nach 2,5 Sekunden zeigt die Karte deshalb,
+  was die Statistik vom Tag schon weiß. Veröffentlichte Preise merkt sich der Browser (`jotunland.preise`).
+- Handyseiten auf Überbreite immer gegen `visualViewport.width` prüfen: `innerWidth` wächst mit, wenn etwas zu breit ist.
+- Nächste Idee: die günstigste Zeit im Baukasten nutzen („Spülmaschine in den günstigsten zwei Stunden“).
 
 ## Merkzettel
 

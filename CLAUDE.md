@@ -10,6 +10,7 @@ Sprache im Projekt: Deutsch (Oberfläche, Kommentare, Commit-Nachrichten).
 | Enphase PV (Envoy) | HA-Integration „Enphase Envoy“ | Ab Firmware 7 Token nötig; lokal `https://<IP>/production.json?details=1` (selbst signiertes Zertifikat) |
 | Hausbatterie: 2 × Enphase Encharge (10 kWh) | HA-Integration „Enphase Envoy“ | Leistung je Einheit `sensor.encharge_<sn>_leistung`, **+ = Entladen**. Summe als Vorlage `sensor.battery_power` (in `jotunland/haus/ac_thor.yaml`). Der Envoy-„Verbrauch“ ist nur PV + Netz und sieht die Batterie nicht → Überschuss immer mit Netz **und** Batterie rechnen. Envoy-Werte kommen nur ~1×/Minute. Die Energiezähler (Bezug/Einspeisung über Lebensdauer) zählen **je Phase** – der Stromzähler saldiert über alle Phasen, Envoy-Bezug und -Einspeisung liegen daher beide zu hoch. Speichermodus „backup“ mit Netzladung (am 25.09.2026 kurz auf Eigenverbrauch, auf Wunsch zurück). **1KOMMA5° Heartbeat ist aktiv** (dynamischer Tarif, lädt günstig aus dem Netz) – Speichermodus und Netzladen gehören Heartbeat, HA fasst sie nicht an |
 | eProWallbox Move (Free2move eSolutions, Art.-Nr. F2ME.EPROSE01CXX) | OCPP 1.6J – HACS „OCPP“ (lbbrhzn/ocpp); die Wallbox verbindet sich selbst zu `ws://<HA-IP>:9000/<Name>` | **Keine lokale Web-API**, kein eingebauter Zähler (Leistung nur geschätzt oder über externen Zähler). Modbus RTU nur per Kabel. OCPP-Backend in der eSolutions-App (Bluetooth) auf „Andere“ stellen – danach geht die Cloud-Steuerung der App nicht mehr, Bluetooth schon. Das Paket war ursprünglich für go-e gebaut (`geraete.mjs` erkennt go-e weiterhin) |
+| Strompreis | HA-Integration „Nord Pool“ | `sensor.nord_pool_ger_aktueller_preis` in EUR/kWh, ohne Steuern, alle 15 Minuten neu. Den ganzen Tag gibt die Aktion `nordpool.get_prices_for_date` (EUR/MWh), morgen ab etwa 13 Uhr |
 | Kiwigrid gridBox | noch offen | Energiemanager, im Heimnetz gefunden – Rolle im Haus klären |
 | my-PV AC THOR 9s (steuert Heizstab/„Tubratherm“ für Warmwasser) | Modbus TCP, geregelt von `jotunland/haus/ac_thor.yaml` (→ `/config/packages/ac_thor.yaml`) | Register 1000 schreibt den Sollwert (W), gelesen = Ist-Leistung; fährt ~60 W/s. Nur **eine** Modbus-Verbindung gleichzeitig (HA hält sie). Watchdog 60 s. Rohdaten auch per `http://<IP>/data.jsn` (Temperaturen in Zehntel-Grad). Vorrang: Haus → Batterie → Auto → Warmwasser. **Fühler `temp1` misst 10–20 K zu wenig** (Messwert 60 °C ≈ real 79 °C, steigt nach dem Heizen noch nach) → Abschaltung nach Messwert über `input_number.ac_thor_max_temp_messwert` (60 °C, 5 K Hysterese), gilt auch im Handbetrieb |
 | Fröling Pelletkessel | noch offen – Fröling Connect (Cloud) oder Modbus | Warmwasser-Anforderung ist im Paket nur als Meldung umgesetzt (`script.jotunland_pellet_anfordern`) |
@@ -39,6 +40,11 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     components/motion, Motion   still(): Gerät oder Einstellung „Bewegung“ will Ruhe. Dauerhaft Bewegtes gehört auf die
                                 Bühne, nie in laufende CSS-Animationen oder SVG-Attribute (kostet Akku, bremst Safari).
                                 Übergänge nur mit transform/opacity. Ohne Bewegung muss das Bild auch stimmen
+    src/price.ts, components/Price, TariffSheet   Strompreis und Kosten: Stromtarif mit „gilt ab“, Preis je Abschnitt, bezahlt
+                                und gespart. Rechnet mit Leistungsmitteln aus der Statistik, nie mit den Energiezählern
+                                des Envoy. Alles in ct/kWh mit Mehrwertsteuer, nur der Börsenpreis kommt ohne
+    src/userData.ts             was beim HA-Benutzer gespeichert ist (Lieblingsgeräte, Stromtarif): sofort anzeigen, im
+                                Browser merken, bei Fehlern zurück. Über das Add-on ist das ein Benutzer für alle
     src/ha/entities.ts          empfängt Zustände (subscribe_entities), sammelt und kopiert einmal je Zeichnen
     src/automation.ts           Baukasten: Modell ↔ HA-Automation (build/parse). parse gibt null, sobald etwas nicht
                                 vollständig darstellbar ist – sonst ginge beim Speichern etwas verloren
@@ -66,7 +72,7 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     components/part, load.ts    Teile nachladen: Komponenten mit part(), alles andere mit load() – nie import() pur und
                                 nie React.lazy (dessen Platzhalter bleibt mindestens 0,3 s stehen). load() wartet, wenn
                                 der Server weg ist, und lädt nur neu, wenn er eine neue Version ausliefert
-    src/favorites.ts, components/Favorites   Lieblingsgeräte der Startseite, je HA-Benutzer (frontend/set_user_data)
+    src/favorites.ts, components/Favorites   Lieblingsgeräte der Startseite (über userData.ts)
     components/Dial, Band       Drehregler und Tagesband (DayBand = fürs Heizprogramm); Ziehgesten nie mit dem Scrollen verwechseln (touch-action)
     src/tests/                  Unit-Tests (vitest)
     src/haPackage.ts            füllt Platzhalter im Paket mit den erkannten entity_ids

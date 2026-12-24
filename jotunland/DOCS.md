@@ -41,6 +41,10 @@ Stelle des Tages, das × führt zurück zu jetzt. Die Werte kommen aus dem Verla
 
 - Der **Rückblick** rechnet mit den echten Werten der letzten sieben Tage aus, wann der Ablauf gelaufen wäre.
 - „Jetzt ausprobieren“ schaltet das Gerät wirklich, „Testmeldung schicken“ geht an alle Handys.
+- **Dimmen mit dem Taster:** Taste halten macht heller oder dunkler, Loslassen stoppt. Beim Einrichten die Taste
+  einmal lange halten und loslassen. Meldet der Taster das Loslassen nicht, macht jeder Druck eine Stufe – das liegt am
+  Gerät. Stufenlos geht es laut Zigbee2MQTT zum Beispiel mit IKEA Rodret und Styrbar, dem Hue-Dimmschalter und dem
+  Aqara-Taster WXKG11LM. Die SONOFF-Taster SNZB-01 und SNZB-01P können nur Stufen.
 - Unter **Letzte Läufe** steht, wann er lief und woran es lag, wenn nicht.
 - Abläufe aus dem Editor von Home Assistant öffnet der Baukasten nur, wenn er sie vollständig darstellen kann.
 

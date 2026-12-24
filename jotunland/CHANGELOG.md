@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.0
+Dimmen mit dem Taster (Paket-Version bleibt 12 – keine Neuinstallation nötig)
+
+**Dimmen**
+- **Taste halten macht heller oder dunkler, Loslassen stoppt**: neue Vorlage „Dimmen mit dem Taster“ unter
+  Automationen → Neu. Geht auch mit mehreren Lampen und mit Bedingungen, in drei Geschwindigkeiten
+- Taste einmal lange halten und loslassen: Der Baukasten erkennt beides und stellt die Richtung passend ein. „Heller“
+  macht heller, eine einzelne Taste wechselt ab
+- Viele kleine Funktaster melden das Loslassen nicht. Dann macht jeder Druck eine Stufe, auch schnell hintereinander
+- **Gleich ausprobieren**: Knopf auf dem Handy gedrückt halten dimmt die echte Lampe, genau so wie später die Taste
+- Nach dem Speichern bereitet der Baukasten auf Wunsch die passende zweite Taste vor: „Dunkler“ zu „Heller“, „Aus“ zu
+  „Ein“, kurz drücken zu lange halten
+
+**Außerdem**
+- Tasten von Wandschaltern und größeren Fernbedienungen heißen jetzt auch deutsch: „Oben lange halten“, „Szene 3
+  drücken“. Bisher stand da oft der englische Name aus dem Gerät
+- Wer einen neuen Taster verbindet, bekommt Dimmen gleich vorgeschlagen
+- Der Verlauf zeigt jeden Lauf eines eigenen Ablaufs nur noch einmal, mit Grund. Bisher stand er doppelt da, und nach
+  jedem Speichern hieß es kurz „Nicht erreichbar“
+- Letzte Läufe nennen bei Tastern die gedrückte Taste statt einer technischen Adresse
+- „Rückgängig“ nach dem Entfernen eines Schritts stellt genau den Stand von vorher wieder her
+
 ## 1.7.0
 Stromfluss und Hausbild laufen flüssig, Feiertage im Heizplan (Paket-Version 12 – nach dem Update einmal
 Einrichtung → „Aktualisieren“, sonst fehlt die Auswahl der Feiertage)

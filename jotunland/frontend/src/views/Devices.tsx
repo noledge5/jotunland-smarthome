@@ -3,7 +3,8 @@ import { Plus, Search } from "lucide-react";
 import { PAGE, part } from "../components/part";
 import { useHass } from "../ha/HassContext";
 import { Empty, Segments, Tip } from "../components/ui";
-import { EntityTile, isDimmable, LightsOff } from "../components/controls";
+import { EntityTile, LightsOff } from "../components/controls";
+import { isDimmable } from "../dim";
 import { norm } from "../format";
 import type { EntityInfo } from "../discovery";
 

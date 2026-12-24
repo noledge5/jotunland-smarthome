@@ -5,12 +5,13 @@ import { store, useEntityById, useStates } from "../ha/store";
 import { nameOf, readingNow, SERVICES, stateWords } from "../automation";
 import { INTERNAL_SCRIPT } from "../setup";
 import type { EntityInfo } from "../discovery";
+import { isDimmable } from "../dim";
 import { fmtState, isNumeric, name, norm, unavailable } from "../format";
 import { iconFor } from "./controls";
 import { Empty, haptic } from "./ui";
 
 /** Wofür ein Gerät gesucht wird. test: Zustand oder Messwert, auf den ein Ablauf wartet */
-export type Use = "state" | "number" | "test" | "do" | "climate" | "scene";
+export type Use = "state" | "number" | "test" | "do" | "dim" | "climate" | "scene";
 const STATE_DOMAINS = ["binary_sensor", "light", "switch", "input_boolean", "cover", "lock", "person", "climate", "media_player", "fan", "vacuum", "input_select", "select"];
 const HELPERS = /^(input_|scene|script|person)/;
 
@@ -19,6 +20,7 @@ function usable(i: EntityInfo, use: Use): boolean {
   if (i.meta?.hidden && !HELPERS.test(i.domain) && (i.meta.off || i.deviceClass !== "battery")) return false;
   // Speichermodus und Netzladen der Hausbatterie gehören ihrem Energiemanager
   if (use === "do") return i.domain in SERVICES && !["scene", "script"].includes(i.domain) && i.meta?.platform !== "enphase_envoy";
+  if (use === "dim") return isDimmable(i.entity);
   if (use === "climate") return i.domain === "climate";
   if (use === "scene") return (i.domain === "scene" && !/^scene\.jotunland_/.test(i.id)) || (i.domain === "script" && !INTERNAL_SCRIPT.test(i.id));
   if (use === "test") return usable(i, "number") || usable(i, "state");
@@ -76,7 +78,7 @@ export function EntityPicker({ use, want, like, picked, onPick }: {
 
   // Unklarer Name? Fenster öffnen oder Licht schalten – was sich dabei bewegt, steht oben
   const start = useRef(store.states);
-  const moved = useStates((s) => (use !== "state" && use !== "do" ? [] : pool.filter((i) => s[i.id] && start.current[i.id] && s[i.id].state !== start.current[i.id].state && !unavailable(s[i.id]) && !unavailable(start.current[i.id])).map((i) => i.id)));
+  const moved = useStates((s) => (!["state", "do", "dim"].includes(use) ? [] : pool.filter((i) => s[i.id] && start.current[i.id] && s[i.id].state !== start.current[i.id].state && !unavailable(s[i.id]) && !unavailable(start.current[i.id])).map((i) => i.id)));
 
   const toggle = (ids: string[], on: boolean) => {
     haptic();

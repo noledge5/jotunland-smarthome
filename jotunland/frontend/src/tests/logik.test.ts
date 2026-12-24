@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import { balance, byDay, flows, headline, mergeStats, mix, rangeOf, sumUp, type Bucket, type EnergyNumbers } from "../energy";
-import { addDays, computeRuns, mergeSamples } from "../history";
+import { addDays, computeRuns, mergeSamples, toRows, translate, type LogbookEntry } from "../history";
 import { shallowEqual, StateStore } from "../ha/store";
 import { downsample, holdValues } from "../components/EntitySheet";
 import { niceTicks } from "../components/charts";
@@ -150,6 +150,31 @@ describe("Darstellung", () => {
     const t = niceTicks(0, 7300);
     expect(t[0]).toBe(0);
     expect(t[t.length - 1]).toBeGreaterThanOrEqual(7300);
+  });
+});
+
+describe("Logbuch", () => {
+  // Einträge wie aus Home Assistant 2026.2: ein eigener Ablauf dimmt, solange die Taste gehalten wird
+  const topic = "mqtt topic zigbee2mqtt/Taster Flur/action";
+  const raw = (when: number, id = "automation.dimmen", name = "Dimmen", by = topic): LogbookEntry => ({ when, name, message: `triggered by ${by}`, source: by, entity_id: id, domain: "automation" });
+  const decision = (when: number): LogbookEntry => ({ when, name: "Jotunland Automation", message: "Stehlampe heller – Taster Flur: lange halten", entity_id: "light.lampe", domain: "light", context_event_type: "automation_triggered", context_name: "Dimmen", context_entity_id: "automation.dimmen" });
+  const rows = (l: LogbookEntry[]) => toRows(l, (id) => id, { u1: "Alex" }).map((r) => [r.title, r.text, r.count, r.cause].filter((x) => x !== undefined));
+  it("nennt einen eigenen Ablauf nur einmal, mit Grund", () => {
+    expect(rows([raw(10), decision(10.1), raw(12), raw(60), decision(60.1), raw(61)])).toEqual([["Jotunland Automation", "Stehlampe heller – Taster Flur: lange halten", 2]]);
+  });
+  it("lässt fremde Abläufe und das Starten von Hand stehen", () => {
+    expect(rows([{ ...decision(5), name: "Lampe", message: undefined, state: "on" }])).toEqual([["Lampe", "→ an", 1, "durch Automation „Dimmen“"]]);
+    const list = rows([decision(10), { ...raw(20), message: "triggered", context_user_id: "u1" }, raw(30, "automation.fremd", "Fremd"), raw(40, "automation.fenster", "Fenster", "state of binary_sensor.fenster")]);
+    expect(list).toEqual([
+      ["Fenster", "ausgelöst durch Zustand von binary_sensor.fenster", 1],
+      ["Fremd", "ausgelöst durch Tastendruck an „Taster Flur“", 1],
+      ["Dimmen", "gestartet", 1, "von Hand (Alex)"],
+      ["Jotunland Automation", "Stehlampe heller – Taster Flur: lange halten", 1],
+    ]);
+    // Speichern lädt neu – ausgeschaltet hat ihn danach wirklich jemand
+    const state = (when: number, s: string): LogbookEntry => ({ when, state: s, entity_id: "automation.dimmen" });
+    expect(rows([state(10, "unavailable"), state(10.1, "on"), state(50, "off")])).toEqual([["automation.dimmen", "→ aus", 1]]);
+    expect([translate("triggered by mqtt topic haus/tuer"), translate("triggered by time")]).toEqual(["ausgelöst durch MQTT-Nachricht haus/tuer", "ausgelöst durch Uhrzeit"]);
   });
 });
 

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ListChecks } from "lucide-react";
 import { useHass } from "../ha/HassContext";
-import { store, useStates, automationById } from "../ha/store";
-import { describeStop, describeTrigger, entitiesOf, nameOf, parse, type Config } from "../automation";
+import { automationById, deviceNames, store, useStates } from "../ha/store";
+import { describeStop, describeTrigger, entitiesOf, isHeldConfig, nameOf, parse, type Config } from "../automation";
 import { fmtClock, fmtDay, translate } from "../history";
 import { nb } from "../format";
 import { Badge, Card, Skeleton } from "./ui";
@@ -19,9 +19,16 @@ interface Trace {
 }
 
 type Result = { tone: "ok" | "muted" | "bad" | "info"; text: string; note?: string };
-export function resultOf(t: Trace, raw: Config | undefined): Result {
+/** null: kein eigener Lauf. Beim Dimmen beendet das Loslassen nur den vorigen, und manche Taster melden das Halten immer wieder. */
+export function resultOf(t: Trace, raw: Config | undefined): Result | null {
   if (t.error) return { tone: "bad", text: "Fehler", note: t.error };
   if (t.state === "running") return { tone: "info", text: "läuft gerade" };
+  const at = t.last_step ?? "", stop = (raw?.actions as Config[] | undefined)?.[Number(/^action\/(\d+)/.exec(at)?.[1])];
+  if (raw && isHeldConfig(raw)) {
+    if (/^(action\/0\/|condition\/0$)/.test(at)) return null;
+    if (t.script_execution === "cancelled" || t.script_execution === "finished") return { tone: "ok", text: "gedimmt" };
+    if (t.script_execution === "aborted" && stop?.condition) return { tone: "muted", text: "nichts zu tun", note: "Heller oder dunkler ging es nicht" };
+  }
   switch (t.script_execution) {
     case "finished": return { tone: "ok", text: "gelaufen" };
     case "failed_conditions": {
@@ -58,16 +65,23 @@ export function Runs({ id, raw }: { id: string; raw?: Config }) {
   /** „state of binary_sensor.fenster_bad“ → „Fenster Bad wird geöffnet“ */
   const cause = (t: Trace) => {
     if (!t.trigger) return "von Hand gestartet";
+    // „mqtt topic zigbee2mqtt/Taster Flur/action“ nennt das Gerät, aber nicht die Taste
+    const keys = /^(mqtt topic|event|device)\b/.test(t.trigger) ? (m?.triggers ?? []).filter((x) => x.k === "button") : [];
+    if (keys.length) return keys.length === 1 ? describeTrigger(keys[0], store.states) : [...new Set(keys.map((x) => deviceNames.get(x.device) ?? "Taster"))].join(" oder ");
     const id = /\b[a-z_]+\.[a-z0-9_]+\b/.exec(t.trigger)?.[0];
     const hit = id && m?.triggers.find((x) => entitiesOf(x).includes(id));
     return hit && "entity" in hit ? describeTrigger({ ...hit, entity: id, more: undefined }, store.states) : id ? nameOf(store.states, id) : translate(t.trigger);
   };
+  const runs = list?.flatMap((t) => {
+    const r = resultOf(t, raw);
+    return r ? [{ t, r }] : [];
+  });
   return (
     <Card title="Letzte Läufe" icon={ListChecks} tone="grid">
-      {list === undefined ? <Skeleton h={64} /> : !list?.length ? <p className="hint">{last ? "Einzelheiten hebt Home Assistant nur bis zum nächsten Neustart auf." : "Er ist noch nicht gelaufen."}</p> : (
+      {list === undefined ? <Skeleton h={64} /> : !runs?.length ? <p className="hint">{last ? "Einzelheiten dazu hat Home Assistant nicht mehr: Es hebt nur die letzten Läufe auf, und die nur bis zum Neustart." : "Er ist noch nicht gelaufen."}</p> : (
         <ul className="rows compact runs">
-          {list.map((t) => {
-            const r = resultOf(t, raw), at = Date.parse(t.timestamp.start);
+          {runs.map(({ t, r }) => {
+            const at = Date.parse(t.timestamp.start);
             return (
               <li key={t.run_id}>
                 <span>{nb(cause(t))}<small><time>{fmtDay(at)}, {fmtClock(at)}</time>{r.note && ` · ${r.note}`}</small></span>

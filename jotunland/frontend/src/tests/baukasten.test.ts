@@ -283,7 +283,11 @@ describe("Taster", () => {
       ["1_single", "Taste 1 kurz drücken"], ["button_2_double", "Taste 2 doppelt drücken"], ["single_left", "Links kurz drücken"],
       ["on_press_release", "„Ein“ kurz drücken und loslassen"], ["off_hold_release", "„Aus“ nach langem Halten loslassen"],
       ["turn_on", "„Ein“ kurz drücken", "remote_button_short_press"], ["button_1", "Taste 1 lange halten", "remote_button_long_press"], ["button", "Doppelt drücken", "double"],
-      ["flip90", "„flip90“"], ["rotate_left", "„rotate left“"],
+      // Wandschalter und Fernbedienungen mit mehreren Kanälen
+      ["hold_top", "Oben lange halten"], ["double_center_right", "Mitte und rechts doppelt drücken"], ["single_all", "Alle Tasten kurz drücken"], ["brightness_move_up_l2", "Taste 2 „Heller“ lange halten"],
+      ["press_1_and_3", "Taste 1 und 3 drücken"], ["input_2_hold", "Eingang 2 lange halten"], ["scene_3", "Szene 3 drücken"], ["recall_1", "Szene 1 drücken"], ["dots_2_long_press", "Punkte-Taste 2 lange halten"],
+      ["color_temperature_move_up", "„Lichtfarbe +“ lange halten"], ["color_temperature_move_stop", "Lichtfarbe: loslassen"], ["rotate_left", "Nach links drehen"], ["arm_all_zones", "„Alarm scharf“ drücken"],
+      ["flip90", "„flip90“"], ["color_loop_set", "„color loop set“"],
     ];
     for (const [sub, text, type] of words) expect(pressLabel(press(sub, type)), sub).toBe(text);
     expect(pressLabel({ domain: "hue", type: "initial_press", subtype: 3 })).toBe("Taste 3 drücken");

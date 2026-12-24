@@ -7,6 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import { useHass } from "../ha/HassContext";
 import { store, useEntityById, useStates } from "../ha/store";
 import { fmtNum, fmtState, fmtTarget, fmtTargetShort, fmtTemp, name, unavailable } from "../format";
+import { brightnessOf, isDimmable } from "../dim";
 import { openEntity } from "./sheets";
 import { Dial } from "./Dial";
 import { Badge, haptic, Roll, Segments, Slider, tipDone, Toggle } from "./ui";
@@ -314,8 +315,6 @@ export function iconFor(e: HassEntity): LucideIcon {
 
 export const isOn = (e: HassEntity) => ["on", "open", "opening", "heat", "auto", "cool", "heat_cool", "unlocked", "playing"].includes(e.state);
 export const canToggle = (id: string) => ["light", "switch", "input_boolean", "fan"].includes(id.split(".")[0]);
-export const isDimmable = (e: HassEntity) => e.entity_id.startsWith("light.") && ((e.attributes.supported_color_modes as string[] | undefined) ?? []).some((m) => m !== "onoff");
-export const brightnessOf = (e?: HassEntity) => (e?.attributes.brightness == null ? undefined : Math.max(1, Math.round((Number(e.attributes.brightness) / 255) * 100)));
 
 export function useToggle(id: string) {
   const e = useEntityById(id);

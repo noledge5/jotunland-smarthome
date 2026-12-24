@@ -3,7 +3,7 @@ import { Car, ChevronRight, Droplets, PencilLine, Play, Plus, ScrollText, Slider
 import { PAGE, part } from "../components/part";
 import { useHass } from "../ha/HassContext";
 import { store, useEntityById, useStates } from "../ha/store";
-import { entitiesOf, ID_PREFIX, parse, suggestAlias, type Config, type Model } from "../automation";
+import { entitiesOf, ID_PREFIX, isHeld, parse, RUN_HELD, suggestAlias, type Config, type Model } from "../automation";
 import { draftStore, freshStore, readEdit } from "../drafts";
 import { nextStart } from "../live";
 import { INTERNAL_SCRIPT } from "../setup";
@@ -11,7 +11,7 @@ import { ask, Badge, Card, Empty, Segments, Skeleton, Toggle } from "../componen
 import { HelperControl } from "../components/controls";
 import { stepIcon } from "../components/stepIcon";
 import { Fb, useConfirm, useMinute, WAIT } from "../components/feedback";
-import { name, nb, relTime, unavailable } from "../format";
+import { name, nb, quoted, relTime, unavailable } from "../format";
 import { HOLIDAYS, HOUSE_WEEKEND } from "../roomPlan";
 import type { EntityInfo } from "../discovery";
 
@@ -61,7 +61,7 @@ function AutomationRow({ id, icon, m }: { id: string; icon?: LucideIcon; m?: Mod
   if (!e) return null;
   const on = fb.sending ? !!fb.value : e.state === "on";
   const run = async () => {
-    if (!(await ask({ title: "Jetzt ausführen?", text: `„${name(e)}“ läuft sofort, ohne die eigenen Bedingungen zu prüfen (zum Beispiel Uhrzeit oder Lademodus).`, action: "Ausführen" }))) return;
+    if (!(await ask({ title: "Jetzt ausführen?", text: `${quoted(name(e))} läuft sofort, ohne die eigenen Bedingungen zu prüfen (zum Beispiel Uhrzeit oder Lademodus).${m && isHeld(m) ? ` ${RUN_HELD}` : ""}`, action: "Ausführen" }))) return;
     callService("automation", "trigger", { entity_id: id }).then(() => notify("Ablauf gestartet", "ok"), () => undefined);
   };
   const Icon = m?.triggers[0] ? stepIcon(m.triggers[0]) : icon;

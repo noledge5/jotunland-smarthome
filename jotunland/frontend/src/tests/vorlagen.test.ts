@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import { AWAY, build, describeStop, entitiesOf, fillSame, HOME, nextGap, parse, ready, SURPLUS, wantOf, type Model, type Step } from "../automation";
 import { buildInfos, type EntityInfo } from "../discovery";
-import { modelOf, RECIPES, recipesFor, shownRecipes } from "../recipes";
+import { modelOf, RECIPES, recipesFor, recipesForButton, shownRecipes } from "../recipes";
 import { liveLines } from "../live";
 import { envelope, stepFor } from "../components/Threshold";
 import { resultOf } from "../components/Runs";
@@ -96,6 +96,17 @@ describe("Vorlagen", () => {
     expect(get("binary_sensor.kueche", "sensor.batterie_kueche")).toHaveLength(1);
     expect(get("switch.wasch", "sensor.wasch").map((r) => [r.title, ready(r.model)])).toEqual([["Waschmaschine fertig", true], ["Beim Verlassen", true], ["Sonnenstrom nutzen", true]]);
   });
+  it("bieten Dimmen nur an, wo es dimmbare Lampen gibt", () => {
+    const dimm = e("light.dimm", "off", { friendly_name: "Leselampe", supported_color_modes: ["brightness"] });
+    const all = buildInfos({ ...s, "light.dimm": dimm }, {} as Parameters<typeof buildInfos>[1], {}), titles = (l: { title: string }[]) => l.map((r) => r.title);
+    expect(titles(recipesForButton("fern", infos))).toEqual(["Taster belegen"]);
+    const [, dim] = recipesForButton("fern", all);
+    expect(dim).toMatchObject({ title: "Dimmen mit dem Taster", tone: "sun", model: { triggers: [{ k: "button", device: "fern", press: {} }], actions: [{ k: "dim", entity: "" }] } });
+    expect(nextGap(dim.model)).toEqual({ part: "triggers", i: 0, text: "Taste wählen" });
+    const lamp = (id: string) => recipesFor([all.find((i) => i.id === id)!], all).find((r) => r.title === "Dimmen mit dem Taster");
+    expect(lamp("light.lampe")).toBeUndefined();
+    expect(lamp("light.dimm")?.model.actions[0]).toEqual({ k: "dim", entity: "light.dimm", dir: "both", step: 20 });
+  });
   it("fragen jedes Gerät nur einmal", () => {
     const want = ["motion"], m: Model = { alias: "", triggers: [{ k: "state", entity: "", to: "on", min: 0, want }], conditions: [], actions: [{ k: "do", entity: "", service: "turn_on", want: ["light"] }, { k: "until", test: { k: "state", entity: "", to: "off", want }, min: 1, max: 10 }] };
     const next = fillSame(m, want, { k: "state", entity: "binary_sensor.flur", more: ["binary_sensor.b"], to: "on" });
@@ -157,11 +168,24 @@ describe("Letzte Läufe", () => {
   it("sagt, was war und woran es lag", () => {
     store.states = s;
     expect(resultOf(t({ script_execution: "finished" }), raw)).toEqual({ tone: "ok", text: "gelaufen" });
-    expect(resultOf(t({ script_execution: "failed_conditions", last_step: "condition/0/entity_id/0" }), raw).note).toBe("galt nicht: Bad steht auf Heizen");
-    expect(resultOf(t({ script_execution: "failed_conditions", last_step: "condition/7" }), raw).note).toBe("eine Bedingung galt nicht");
+    expect(resultOf(t({ script_execution: "failed_conditions", last_step: "condition/0/entity_id/0" }), raw)?.note).toBe("galt nicht: Bad steht auf Heizen");
+    expect(resultOf(t({ script_execution: "failed_conditions", last_step: "condition/7" }), raw)?.note).toBe("eine Bedingung galt nicht");
     expect(resultOf(t({ script_execution: "error", error: "Dienst unbekannt" }), raw)).toEqual({ tone: "bad", text: "Fehler", note: "Dienst unbekannt" });
-    expect(resultOf(t({ state: "running" }), raw).text).toBe("läuft gerade");
-    expect(resultOf(t({ script_execution: "aborted" }), raw).text).toBe("beendet");
+    expect(resultOf(t({ state: "running" }), raw)?.text).toBe("läuft gerade");
+    expect(resultOf(t({ script_execution: "aborted" }), raw)?.text).toBe("beendet");
+  });
+  it("zeigt beim Dimmen jedes Halten nur einmal", () => {
+    const m: Model = {
+      alias: "x", conditions: [{ k: "state", entity: "climate.bad", to: "heat" }], actions: [{ k: "dim", entity: "light.lampe", dir: "up", step: 10, hold: true }],
+      triggers: [{ k: "button", device: "d", press: { domain: "mqtt", type: "action", subtype: "hold" }, release: { domain: "mqtt", type: "action", subtype: "release" } }],
+    };
+    const dim = build(m, s), say = (script_execution: string, last_step: string) => resultOf(t({ script_execution, last_step }), dim);
+    // so sehen die Läufe in Home Assistant 2026.2 aus
+    expect([say("finished", "action/4/repeat/until/0"), say("cancelled", "action/4/repeat/sequence/2")]).toEqual([{ tone: "ok", text: "gedimmt" }, { tone: "ok", text: "gedimmt" }]);
+    expect([say("aborted", "action/0/conditions/0"), say("failed_conditions", "condition/0")]).toEqual([null, null]);
+    expect(say("aborted", "action/2")).toEqual({ tone: "muted", text: "nichts zu tun", note: "Heller oder dunkler ging es nicht" });
+    expect(say("failed_conditions", "condition/1/conditions/1/conditions/0/entity_id/0")?.note).toBe("galt nicht: Bad steht auf Heizen");
+    expect(resultOf(t({ script_execution: "cancelled", last_step: "action/1" }), raw)?.text).toBe("abgelöst");
   });
   it("bleibt stumm, wenn die Bedingung nicht darstellbar ist", () => {
     expect(describeStop({ ...raw, conditions: [{ condition: "zone", entity_id: "a", zone: "b" }] }, "condition/0", s)).toBe("");

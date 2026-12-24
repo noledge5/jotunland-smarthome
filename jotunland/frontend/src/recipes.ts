@@ -1,9 +1,10 @@
 import {
-  AlarmClock, BatteryLow, Bell, Blinds, DoorOpen, Droplets, Footprints, LogOut, Moon, PersonStanding, Pointer, Siren, Snowflake, Sun, Sunset, Thermometer, TimerOff, VenetianMask, WashingMachine, Waves, type LucideIcon,
+  AlarmClock, BatteryLow, Bell, Blinds, DoorOpen, Droplets, Footprints, LogOut, Moon, PersonStanding, Pointer, Siren, Snowflake, Sun, SunDim, Sunset, Thermometer, TimerOff, VenetianMask, WashingMachine, Waves, type LucideIcon,
 } from "lucide-react";
 import { AWAY, emptyModel, fillSame, HOME, SURPLUS, wantOf, type Action, type Model } from "./automation";
 import { candidates } from "./components/EntityPicker";
 import type { Tone } from "./components/ui";
+import { isDimmable, STAIR } from "./dim";
 import type { EntityInfo } from "./discovery";
 
 /* Vorlagen des Baukastens. want sagt, welche Art von Gerät noch fehlt: die Auswahl zeigt dann nur diese,
@@ -29,6 +30,7 @@ const COLD = ["temperature", "climate"], POWER = ["power"], SMOKE = ["smoke", "g
 const is = (want: string[]): Fits => (i) => want.includes(i.domain) || want.includes(i.deviceClass) || want.includes(i.id);
 /** Steckdose, die ihren Verbrauch misst – nicht PV, Netz oder Batterie */
 const plug: Fits = (i, all) => i.deviceClass === "power" && !!i.meta?.device_id && all.some((o) => o.domain === "switch" && o.meta?.device_id === i.meta!.device_id);
+const dimmable: Fits = (i) => isDimmable(i.entity);
 
 const pick: Action = { k: "do", entity: "", service: "" };
 const light = (service: string): Action => ({ k: "do", entity: "", service, want: LIGHT });
@@ -50,6 +52,7 @@ export const RECIPES: { group: string; tone: Tone; list: Recipe[] }[] = [
       { icon: Moon, title: "Alles aus am Abend", text: "Zu einer festen Zeit alle Lichter aus", needs: [is(LIGHT)], all: { use: "do", want: LIGHT }, model: { alias: "Alles aus am Abend", triggers: [{ k: "time", at: "23:30" }], actions: [light("turn_off")] } },
       { icon: Blinds, title: "Rollladen am Abend", text: "Fährt bei Sonnenuntergang herunter", needs: [is(COVER)], model: { triggers: [{ k: "sun", event: "sunset", offset: 0 }], actions: [{ k: "do", entity: "", service: "close_cover", want: COVER }] } },
       { icon: Pointer, title: "Taster belegen", text: "Drücken schaltet ein Licht oder Gerät um", model: { triggers: [{ k: "button", device: "", press: {} }], actions: [pick] } },
+      { icon: SunDim, title: "Dimmen mit dem Taster", text: "Halten macht heller oder dunkler, Loslassen stoppt", needs: [dimmable], model: { triggers: [{ k: "button", device: "", press: {} }], actions: [{ k: "dim", entity: "", dir: "both", step: STAIR, want: LIGHT }] } },
     ],
   },
   {
@@ -95,14 +98,19 @@ export const RECIPES: { group: string; tone: Tone; list: Recipe[] }[] = [
 export const shownRecipes = (infos: EntityInfo[]) =>
   RECIPES.map((g) => ({ ...g, list: g.list.filter((r) => (r.needs ?? []).every((fits) => infos.some((i) => fits(i, infos)))) })).filter((g) => g.list.length);
 
+type Filled = Recipe & { tone: Tone; model: Model };
+/** Vorlagen für einen gerade verbundenen Taster */
+export const recipesForButton = (device: string, infos: EntityInfo[]): Filled[] =>
+  shownRecipes(infos).flatMap((g) => g.list.filter((r) => r.model.triggers?.[0].k === "button").map((r) => ({ ...r, tone: g.tone, model: { ...modelOf(r, infos), triggers: [{ k: "button", device, press: {} }] } })));
+
 /** Vorlagen, in denen ein gerade verbundenes Gerät mitspielt, schon mit ihm gefüllt */
-export function recipesFor(own: EntityInfo[], infos: EntityInfo[]): (Recipe & { tone: Tone; model: Model })[] {
+export function recipesFor(own: EntityInfo[], infos: EntityInfo[]): Filled[] {
   return shownRecipes(infos).flatMap((g) => g.list.flatMap((r) => {
     const m = modelOf(r, infos);
     // Eine Batterie hat fast jedes Gerät – das ist kein Vorschlag wert
     const steps = [...(r.model.triggers ?? []), ...(r.model.actions ?? [])], want = steps.map(wantOf).filter((w) => w && w !== BATTERY);
     for (const w of want) {
-      const hit = own.find((i) => is(w!)(i, infos));
+      const hit = own.find((i) => is(w!)(i, infos) && r.needs?.some((fits) => fits(i, infos)));
       if (hit) return [{ ...r, tone: g.tone, model: r.all ? m : fillSame(m, w, { k: "state", entity: hit.id, to: "" }) }];
     }
     // „irgendein Gerät“ ist bei einer Steckdose oder einem Schalter gemeint

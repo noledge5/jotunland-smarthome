@@ -1,5 +1,7 @@
 import type { HassEntities } from "home-assistant-js-websocket";
 import { complete, describeTrigger, entitiesOf, HOME, isWait, nameOf, type Cond, type Model, type Part, type Test, type Trigger } from "./automation";
+import { isHold } from "./buttons";
+import { isDimmable } from "./dim";
 import type { Sample } from "./history";
 
 /* ------------------------------------------------------------------------- *
@@ -177,6 +179,7 @@ export function hints(m: Model, s: HassEntities): Hint[] {
       at.setHours(Number(t.at.slice(0, 2)), Number(t.at.slice(3, 5)), 0, 0);
       if (window && !holds(window, read, at.getTime())) say("triggers", i, "warn", `Liegt außerhalb von ${window.from}–${window.to} Uhr – so startet er nie.`);
     }
+    if (t.k === "button" && !t.release && isHold(t.press) && m.actions.some((a) => a.k === "dim")) say("triggers", i, "info", "Der Taster meldet kein Loslassen: Jedes Halten macht eine Stufe.");
     if (t.k === "sun" && dark) {
       // Kurz vor Untergang und kurz nach Aufgang ist es hell; genau am Umschlag ist es Zufall
       const isDark = t.event === "sunset" ? t.offset > 0 : t.offset < 0;
@@ -196,8 +199,14 @@ export function hints(m: Model, s: HassEntities): Hint[] {
     if (clash) say("conditions", i, "warn", "Widerspricht einer Bedingung darüber – so läuft er nie.");
   });
 
+  const held = m.actions.findIndex((a) => a.k === "dim" && a.hold);
   m.actions.forEach((a, i) => {
     if (!complete(a)) return;
+    if (held >= 0 && i > held) say("actions", i, "warn", "Kommt nicht mehr dran: Beim Loslassen endet der Ablauf.");
+    if (a.k === "dim") {
+      const rigid = entitiesOf(a).filter((id) => s[id] && s[id].state !== "unavailable" && !isDimmable(s[id]));
+      if (rigid.length) say("actions", i, "warn", `${rigid.map((id) => nameOf(s, id)).join(" und ")} ${rigid.length > 1 ? "lassen" : "lässt"} sich nur ein- und ausschalten, nicht dimmen.`);
+    }
     if (isWait(a) && i === m.actions.length - 1 && i > 0) say("actions", i, "info", "Danach kommt kein Schritt mehr. Was soll nach dem Warten passieren?");
     if (a.k === "do" && a.service === "toggle" && m.triggers.some((t) => t.k === "state" && entitiesOf(t).some((id) => entitiesOf(a).includes(id)))) say("actions", i, "warn", "Schaltet dasselbe Gerät um, das ihn auslöst – das kann endlos hin und her gehen.");
     if (a.k === "notify" && /\[Wert\]/.test(`${a.title}${a.message}`) && !m.triggers.some((t) => t.k === "number")) say("actions", i, "info", "[Wert] braucht einen Messwert als Auslöser.");

@@ -1,5 +1,7 @@
 import { HOLIDAY_OPTIONS, holidays } from "../holidays";
 import { BOOST, heatingAt, HOLIDAYS, holidaysOf, HOUSE_IDS, HOUSE_WEEKEND, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry, weekendIdsOf, type Span } from "../roomPlan";
+import { isDimmable } from "../dim";
+import { draftStore } from "../drafts";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import type { Area, DeviceInfo, RegEntity } from "./types";
 
@@ -73,7 +75,7 @@ const DEVICES: (DeviceInfo & { platform: string; entities: string[] })[] = [
 const PRESSES: Record<string, string[]> = {
   d_btn1: ["single", "double", "long"],
   "d_0x00124b002c4d5e6f": ["single", "double", "long"],
-  d_btn2: ["on", "off", "brightness_move_up", "brightness_move_down", "arrow_left_click", "arrow_right_click"],
+  d_btn2: ["on", "off", "brightness_move_up", "brightness_move_down", "brightness_stop", "arrow_left_click", "arrow_right_click"],
 };
 
 export interface DemoRegistry {
@@ -345,7 +347,7 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     const t = now();
     traces.set(id, [...(traces.get(id) ?? demoTraces(id)), { run_id: `${id}${Date.now()}`, state: "stopped", script_execution: "finished", last_step: "action/0", trigger, timestamp: { start: t, finish: t } }].slice(-5));
   };
-  let pressed = false;
+  const played = new Set<string>();
 
   const targets = (data?: Record<string, unknown>): string[] => {
     const id = data?.entity_id;
@@ -359,11 +361,13 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     },
     async subscribe<T>(msg: Record<string, unknown>, cb: (ev: T) => void) {
       if (msg.type === "subscribe_trigger") {
-        // Einmal drückt der Demo-Taster von selbst – zu sehen, wie das Mithören aussieht
+        // Einmal drückt der Demo-Taster von selbst – zu sehen, wie das Mithören aussieht. Zum Dimmen hält er und lässt wieder los
         const list = msg.trigger as { id: string; device_id: string; subtype: string }[];
-        const t = list.find((x) => x.device_id === "d_btn1" && x.subtype === "double");
-        const timer = t && window.setTimeout(() => !pressed && ((pressed = true), cb({ variables: { trigger: { id: t.id } } } as T)), 5000);
-        return () => window.clearTimeout(timer);
+        const dims = !!draftStore.get()?.model.actions.some((a) => a.k === "dim");
+        const [device, ...keys] = dims ? ["d_btn2", "brightness_move_up", "brightness_stop"] : ["d_btn1", "double"];
+        if (list[0]?.device_id !== device || played.has(device)) return () => undefined;
+        const timers = keys.map((k, i) => window.setTimeout(() => (played.add(device), cb({ variables: { trigger: { id: list.find((x) => x.subtype === k)!.id } } } as T)), (dims ? 3000 : 5000) + i * 1500));
+        return () => timers.forEach((t) => window.clearTimeout(t));
       }
       if (msg.type !== "mqtt/subscribe") throw new Error(`Demo kennt ${String(msg.type)} nicht`);
       const s = { topic: String(msg.topic), cb: cb as (ev: { topic: string; payload: string }) => void };
@@ -584,7 +588,6 @@ const rand = (seed: number) => {
   return x - Math.floor(x);
 };
 
-const isDimmable = (e: HassEntity) => ((e.attributes.supported_color_modes as string[] | undefined) ?? []).some((m) => m !== "onoff");
 
 /* Ein Tag in 5-Minuten-Schritten: Sonne, Haus, Batterie, Auto, Warmwasser. Verlauf, Statistik und die
    laufenden Werte kommen aus derselben Rechnung und passen deshalb zusammen. */

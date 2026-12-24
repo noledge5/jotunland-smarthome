@@ -5,12 +5,14 @@ import {
 import { useHass } from "../ha/HassContext";
 import { store, useEntityById } from "../ha/store";
 import {
-  AWAY, buildTry, complete, DAY_DE, DAYS, describeTrigger, entitiesOf, HOME, nameOf, previewText, SERVICES, serviceOf, stateWords, SURPLUS, unitOf,
+  AWAY, buildTry, complete, DAY_DE, DAYS, describeTrigger, emptyModel, entitiesOf, HOME, nameOf, previewText, SERVICES, serviceOf, settle, stateWords, SURPLUS, unitOf,
   type Action, type Cond, type Model, type NumberTest, type Op, type Part, type Service, type StateTest, type Step, type Test, type Trigger,
 } from "../automation";
-import { isRelease, pressKey, pressLabel, useButtons, type Press } from "../buttons";
+import { isHold, isRelease, pressKey, pressLabel, pressStore, releaseOf, useButtons, type Press } from "../buttons";
+import { isDimmable, STAIR, type Dim } from "../dim";
 import { fmtNum } from "../format";
 import { Band } from "./Band";
+import { DimFields } from "./DimFields";
 import { Chosen, EntityPicker, hasMore, type Use } from "./EntityPicker";
 import { Choices, Duration, Field, MessageInput, NumberInput, Time } from "./fields";
 import { Threshold } from "./Threshold";
@@ -53,12 +55,27 @@ function NumberFields({ x, set, min, event }: { x: NumberTest; set: (x: NumberTe
   );
 }
 
+/** Dimmen, wie es zu den Tasten des Ablaufs passt: mit Richtung, stufenlos oder in Stufen */
+function dimFor(m: Model, [entity, ...more]: string[]): Dim {
+  const a = settle({ ...m, actions: [{ k: "dim", entity: "", dir: "both", step: STAIR }] }, pressStore.get(), emptyModel()).actions[0] as Dim;
+  return { k: "dim", entity, ...(more.length ? { more } : {}), dir: a.dir, step: a.step, ...(a.hold ? { hold: true } : {}) };
+}
+const canDim = (ids: string[]) => ids.every((id) => isDimmable(store.states[id]));
+
+const DIM = "Dimmen";
+/** Was tun: Dimmen gibt es nur am Taster und nur für Lampen, die es können */
+function What({ a, set, model }: { a: Extract<Action, { k: "do" | "dim" }>; set: (a: Action) => void; model: Model }) {
+  const list = SERVICES[a.entity.split(".")[0]] ?? [];
+  const choose = (x?: Service) => set(!x ? dimFor(model, entitiesOf(a)) : { k: "do", entity: a.entity, ...(a.more ? { more: a.more } : {}), service: x.service, value: x.fixed ? String(Object.values(x.fixed)[0]) : x.field?.optional ? undefined : x.field?.start });
+  const options = [...list.map((x) => x.label), ...(a.k === "dim" || (model.triggers.some((t) => t.k === "button") && canDim(entitiesOf(a))) ? [DIM] : [])].map((l) => ({ value: l, label: l }));
+  const props = { label: "Was tun", value: a.k === "dim" ? DIM : serviceOf(a)?.label ?? "", onChange: (l: string) => choose(list.find((x) => x.label === l)), options };
+  return options.length > 3 ? <Choices {...props} /> : options.length > 1 && <Segments {...props} />;
+}
+
 function ActionFields({ a, set }: { a: Extract<Action, { k: "do" }>; set: (a: Action) => void }) {
   const e = useEntityById(a.entity);
-  const list = SERVICES[a.entity.split(".")[0]] ?? [];
   const sv = serviceOf(a), f = sv?.field;
   const num = (k: string, d?: number) => (e?.attributes[k] == null ? d : Number(e.attributes[k]));
-  const choose = (x: Service) => set({ k: "do", entity: a.entity, ...(a.more ? { more: a.more } : {}), service: x.service, value: x.fixed ? String(Object.values(x.fixed)[0]) : x.field?.optional ? undefined : x.field?.start });
   const isTemp = f?.key === "temperature", isValue = f?.key === "value";
   const min = isTemp ? num("min_temp", 5)! : isValue ? num("min", 0)! : f?.min ?? 0;
   const max = isTemp ? num("max_temp", 30)! : isValue ? num("max", 100)! : f?.max ?? 100;
@@ -68,9 +85,6 @@ function ActionFields({ a, set }: { a: Extract<Action, { k: "do" }>; set: (a: Ac
   const white = a.service === "turn_on" && a.entity.startsWith("light.") && ((e?.attributes.supported_color_modes as string[] | undefined) ?? []).includes("color_temp");
   return (
     <>
-      {list.length > 3
-        ? <Choices label="Was tun" value={sv?.label ?? ""} onChange={(l) => choose(list.find((x) => x.label === l)!)} options={list.map((x) => ({ value: x.label, label: x.label }))} />
-        : list.length > 1 && <Segments label="Was tun" value={sv?.label} onChange={(l) => choose(list.find((x) => x.label === l)!)} options={list.map((x) => ({ value: x.label, label: x.label }))} />}
       {f?.options && <Choices label={f.label} value={String(a.value ?? "")} onChange={(value) => set({ ...a, value })} options={((e?.attributes.options as string[] | undefined) ?? []).map((o) => ({ value: o, label: o }))} />}
       {f && !f.options && (
         <Field label={f.label}>
@@ -90,10 +104,10 @@ function ActionFields({ a, set }: { a: Extract<Action, { k: "do" }>; set: (a: Ac
   );
 }
 
-/** Taster: mithören, was gedrückt wird – oder aus den bekannten Tasten wählen */
-function ButtonFields({ x, set }: { x: Extract<Trigger, { k: "button" }>; set: (t: Trigger) => void }) {
+/** Taster: mithören, was gedrückt wird – oder aus den bekannten Tasten wählen. dims: gleich soll damit gedimmt werden */
+function ButtonFields({ x, set, dims }: { x: Extract<Trigger, { k: "button" }>; set: (t: Trigger) => void; dims: boolean }) {
   const { devices, areaName } = useHass();
-  const { byDevice, heard: raw, error } = useButtons();
+  const { byDevice, searched, heard: raw, error } = useButtons();
   const [heard, setHeard] = useState<typeof raw>();
   const last = useRef<{ device: string; at: number }>(undefined);
   const latest = useRef(set);
@@ -109,19 +123,31 @@ function ButtonFields({ x, set }: { x: Extract<Trigger, { k: "button" }>; set: (
 
   const d = devices[x.device];
   const title = (id: string) => devices[id]?.name_by_user || devices[id]?.name || "Gerät ohne Namen";
-  const known = Object.keys(byDevice ?? {}).filter((id) => devices[id]).sort((a, b) => title(a).localeCompare(title(b), "de"));
-  const presses: Press[] = [...(byDevice?.[x.device] ?? [])];
+  const known = Object.keys(byDevice).filter((id) => devices[id] && byDevice[id].length).sort((a, b) => title(a).localeCompare(title(b), "de"));
+  const all = byDevice[x.device] ?? [];
+  // Beim Dimmen gehört das Loslassen von selbst dazu; was sich halten lässt, steht oben
+  const presses: Press[] = !dims ? [...all] : all.filter((p) => !isRelease(p)).sort((a, b) => Number(!!releaseOf(b, all)) - Number(!!releaseOf(a, all)));
   if (x.press.type && !presses.some((p) => pressKey(p) === pressKey(x.press))) presses.push(x.press);
   // Zwei Tasten mit gleichem Text wären nicht zu unterscheiden
   const labels = presses.map(pressLabel);
   const options = presses.map((p, i) => ({ value: pressKey(p), label: labels.filter((l) => l === labels[i]).length > 1 ? `${labels[i]} (${p.subtype ?? p.type})` : labels[i] }));
+  const chosen = !!x.device && !!x.press.type;
+  // Zum Dimmen gehört das Loslassen dazu. Viele Zigbee-Taster melden es erst, wenn es das erste Mal vorkommt
+  const lets = dims && chosen && !!releaseOf(x.press, all), pair = dims && chosen && (lets || isHold(x.press));
+  const say = !dims
+    ? heard ? "Andere Taste? Einfach noch einmal drücken." : "Genau so, wie du sie später benutzt: kurz, doppelt oder lange. Was in Home Assistant schon daran hängt, wird dabei auch ausgelöst."
+    : lets ? "Das Licht dimmt, solange du hältst, und stoppt beim Loslassen."
+    : pair ? `${heard ? "Lass jetzt los." : "Halten und loslassen, um es zu prüfen."} Meldet der Taster das Loslassen nicht, macht jedes Halten eine Stufe.`
+    : chosen ? "Jeder Druck macht dann eine Stufe. Zum stufenlosen Dimmen die Taste lange halten."
+    : "Lange halten und wieder loslassen. Was in Home Assistant schon daran hängt, wird dabei auch ausgelöst.";
   return (
     <>
       <div className="listening" role="status">
-        <span className="ear" key={heard?.n ?? 0} data-heard={!!heard || undefined}>{heard ? <Check size={22} /> : <Pointer size={22} />}</span>
+        <span className="ear" key={`${heard?.n ?? 0}${lets}`} data-heard={!!heard || undefined}>{heard ? <Check size={22} /> : <Pointer size={22} />}</span>
         <div>
-          <strong>{heard ? `Erkannt: ${pressLabel(heard.press)}` : x.device && x.press.type ? "Andere Taste? Einfach drücken" : "Drück jetzt die Taste"}</strong>
-          <p className="muted">{heard ? `${title(heard.device)}. Andere Taste? Einfach noch einmal drücken.` : "Genau so, wie du sie später benutzt: kurz, doppelt oder lange. Was in Home Assistant schon daran hängt, wird dabei auch ausgelöst."}</p>
+          <strong>{heard ? `Erkannt: ${pressLabel(heard.press)}` : chosen ? "Andere Taste? Einfach drücken" : dims ? "Halte jetzt die Taste" : "Drück jetzt die Taste"}</strong>
+          <p className="muted">{heard && `${title(heard.device)}. `}{say}</p>
+          {pair && <span className="beats"><span data-on><Check size={14} /> Halten</span><span data-on={lets || undefined}>{lets && <Check size={14} />} Loslassen</span></span>}
         </div>
       </div>
       {error && <p className="note bad" role="alert">Taster lassen sich nicht abfragen: {error}</p>}
@@ -142,7 +168,7 @@ function ButtonFields({ x, set }: { x: Extract<Trigger, { k: "button" }>; set: (
               <ul>
                 {known.map((id) => (
                   <li key={id}>
-                    <button type="button" className="pick" onClick={() => set({ k: "button", device: id, press: byDevice![id].length === 1 ? byDevice![id][0] : {} })}>
+                    <button type="button" className="pick" onClick={() => set({ k: "button", device: id, press: byDevice[id].length === 1 ? byDevice[id][0] : {} })}>
                       <Pointer size={18} /><span>{title(id)}</span><small>{areaName(devices[id]?.area_id) ?? "Ohne Raum"}</small>
                     </button>
                   </li>
@@ -152,7 +178,7 @@ function ButtonFields({ x, set }: { x: Extract<Trigger, { k: "button" }>; set: (
           </div>
         )
       )}
-      {byDevice && !error && !x.device && !known.length && <p className="hint">Noch keine Taste bekannt. Viele Zigbee-Taster meldet Zigbee2MQTT erst nach dem ersten Druck. Einen neuen Taster koppelst du unter <a href="#/geraete/neu">Neues Gerät</a>.</p>}
+      {searched && !error && !x.device && !known.length && <p className="hint">Noch keine Taste bekannt. Viele Zigbee-Taster meldet Zigbee2MQTT erst nach dem ersten Druck. Einen neuen Taster koppelst du unter <a href="#/geraete/neu">Neues Gerät</a>.</p>}
     </>
   );
 }
@@ -205,12 +231,12 @@ const KINDS: Record<Part, Kind[]> = {
 
 const isStep = <K extends Step["k"]>(x: Step, ...k: K[]): x is Extract<Step, { k: K }> => (k as string[]).includes(x.k);
 /** Das, worin die Geräte stehen – bei „Warten, bis“ die Prüfung darin */
-const inner = (x: Step) => (x.k === "until" ? x.test : isStep(x, "state", "number", "do") ? x : undefined);
+const inner = (x: Step) => (x.k === "until" ? x.test : isStep(x, "state", "number", "do", "dim") ? x : undefined);
 const guessUse = (x: Step): Use =>
-  x.k === "until" ? "test" : x.k === "do" ? (x.entity.startsWith("climate.") || x.want?.[0] === "climate" ? "climate" : /^(scene|script)\./.test(x.entity) ? "scene" : "do") : x.k === "number" ? "number" : "state";
+  x.k === "until" ? "test" : x.k === "dim" ? "dim" : x.k === "do" ? (x.entity.startsWith("climate.") || x.want?.[0] === "climate" ? "climate" : /^(scene|script)\./.test(x.entity) ? "scene" : "do") : x.k === "number" ? "number" : "state";
 
-/** toggle: am Taster ist „Umschalten“ fast immer gemeint */
-function withEntities(x: Step, ids: string[], toggle?: boolean): Step {
+/** m: Ablauf, zu dem eine Aktion kommt */
+function withEntities(x: Step, ids: string[], m?: Model): Step {
   const [entity, ...rest] = ids, more = rest.length ? { more: rest } : {};
   if (x.k === "until") {
     // Raumtemperatur und Messwerte sind Zahlen, alles andere ist ein Zustand
@@ -222,7 +248,10 @@ function withEntities(x: Step, ids: string[], toggle?: boolean): Step {
     const list = SERVICES[entity.split(".")[0]];
     // Gleiche Art von Gerät oder Vorgabe einer Vorlage: Aktion behalten
     if (list.some((s) => s.service === x.service) && (!x.entity || x.entity.split(".")[0] === entity.split(".")[0])) return { ...drop(x), entity, ...more };
-    const first = (toggle && list.find((s) => s.service === "toggle")) || list[0];
+    // Am Taster ist „Umschalten“ fast immer gemeint, beim langen Halten Dimmen
+    const byButton = !!m?.triggers.length && m.triggers.every((t) => t.k === "button"), dim = byButton && canDim(ids) && dimFor(m, ids);
+    if (dim && dim.hold) return dim;
+    const first = (byButton && list.find((s) => s.service === "toggle")) || list[0];
     return { k: "do", entity, ...more, service: first.service, value: first.field?.optional ? undefined : first.field?.start };
   }
   if (x.k === "state") {
@@ -230,6 +259,7 @@ function withEntities(x: Step, ids: string[], toggle?: boolean): Step {
     return { ...drop(x), entity, ...more, to: words.includes(x.to) ? x.to : words[0], ...(x.k === "state" && x.any && rest.length ? { any: true } : { any: undefined }) };
   }
   if (x.k === "number") return { ...drop(x), entity, ...more };
+  if (x.k === "dim") return { ...drop(x), entity, ...more };
   return x;
 }
 /** want gilt nur bis zur Auswahl, more kommt neu dazu */
@@ -241,19 +271,18 @@ const TITLES: Record<Part, [string, string]> = {
   actions: ["Dann …", "Was soll passieren?"],
 };
 
-const PICK_TITLE: Record<Use, string> = { state: "Gerät wählen", number: "Messwert wählen", test: "Worauf warten?", do: "Gerät wählen", climate: "Thermostat wählen", scene: "Szene oder Skript wählen" };
+const PICK_TITLE: Record<Use, string> = { state: "Gerät wählen", number: "Messwert wählen", test: "Worauf warten?", do: "Gerät wählen", dim: "Licht wählen", climate: "Thermostat wählen", scene: "Szene oder Skript wählen" };
 
 type Stage = "kind" | "entity" | "more" | "fields" | "insert";
 
 /** Blatt zum Anlegen oder Ändern eines Schritts: Art → Gerät → Einstellung. Bleibt beim Weiterführen zum nächsten Schritt offen. */
-export function StepSheet({ page, part, value, model, toggle, next, onDone, onRemove, onClose }: {
+export function StepSheet({ page, part, value, model, next, onDone, onRemove, onClose }: {
   /** wechselt mit dem Schritt */
   page: string;
   part: Part;
   value?: Step;
-  /** ganzer Ablauf – für die Vorschau einer Meldung */
+  /** ganzer Ablauf – für die Vorschau einer Meldung und das, was zu seinen Tasten passt */
   model: Model;
-  toggle?: boolean;
   /** geht es mit diesem Schritt gleich beim nächsten weiter? */
   next: (s: Step) => boolean;
   onDone: (s: Step) => void;
@@ -268,8 +297,11 @@ export function StepSheet({ page, part, value, model, toggle, next, onDone, onRe
   const [st, setSt] = useState(start);
   const insert = useRef<(holder: string) => string>(undefined);
   const [trying, setTrying] = useState(false);
+  const presses = pressStore.use();
   if (st.page !== page) setSt(start());
-  const { x, use, stage } = st;
+  const { use, stage } = st;
+  // Ob stufenlos gedimmt wird, sagen die Tasten – auch wenn der Taster das Loslassen erst jetzt meldet
+  const x = st.x?.k === "dim" ? (settle({ ...model, actions: [st.x] }, presses).actions[0] as Dim) : st.x;
   const [title, sub] = TITLES[part];
   const go = (to: Stage, dir: 1 | -1, more: Partial<typeof st> = {}) => setSt((o) => ({ ...o, ...more, stage: to, dir }));
   const setX = (y: Step) => setSt((o) => ({ ...o, x: y }));
@@ -294,7 +326,7 @@ export function StepSheet({ page, part, value, model, toggle, next, onDone, onRe
   if (stage === "entity" && box)
     return (
       <Sheet {...sheet} sub={PICK_TITLE[use]} onBack={box.entity ? () => go("fields", -1) : value ? undefined : () => go("kind", -1)}>
-        <EntityPicker use={use} want={box.want} onPick={(ids) => go("fields", 1, { x: withEntities(x, ids, toggle) })} />
+        <EntityPicker use={use} want={box.want} onPick={(ids) => go("fields", 1, { x: withEntities(x, ids, model) })} />
       </Sheet>
     );
   if (stage === "more" && box)
@@ -358,7 +390,7 @@ export function StepSheet({ page, part, value, model, toggle, next, onDone, onRe
             <div className="btn-row even"><Time label="Von" value={x.from} onChange={(from) => setX({ ...x, from })} /><Time label="Bis" value={x.to} onChange={(to) => setX({ ...x, to })} /></div>
           </Field>
         ))}
-      {x.k === "button" && <ButtonFields x={x} set={setX} />}
+      {x.k === "button" && <ButtonFields x={x} set={setX} dims={model.actions.some((a) => a.k === "dim")} />}
       {x.k === "sun" && (
         <>
           <Segments label="Ereignis" value={x.event} onChange={(event) => setX({ ...x, event: event as "sunset" | "sunrise" })} options={[{ value: "sunset", label: "Untergang" }, { value: "sunrise", label: "Aufgang" }]} />
@@ -378,7 +410,9 @@ export function StepSheet({ page, part, value, model, toggle, next, onDone, onRe
       )}
       {x.k === "dark" && <Segments label="Licht" value={x.dark ? "dark" : "light"} onChange={(v) => setX({ k: "dark", dark: v === "dark" } as Cond)} options={[{ value: "dark", label: "Dunkel" }, { value: "light", label: "Hell" }]} />}
       {x.k === "pause" && <Duration label="Höchstens einmal in" value={x.min} options={[10, 30, 60, 360, 1440]} onChange={(min) => setX({ ...x, min })} hint="Gezählt ab dem letzten Mal, das er wirklich gelaufen ist." />}
+      {isStep(x, "do", "dim") && <What a={x} set={setX} model={model} />}
       {x.k === "do" && <ActionFields a={x} set={setX} />}
+      {x.k === "dim" && <DimFields a={x} set={setX} model={model} />}
       {x.k === "do" && x.entity.startsWith("climate.") && store.states["automation.jotunland_heizzeiten"]?.state === "on" && <p className="hint">Die Heizzeiten stellen dieses Thermostat morgens und abends neu ein.</p>}
       {x.k === "notify" && (
         <>

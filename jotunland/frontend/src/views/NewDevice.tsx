@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, Pointer, Radio, Router, SignalLow, TriangleAlert, Wifi, X, Zap, type LucideIcon } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, Radio, Router, SignalLow, TriangleAlert, Wifi, X, Zap, type LucideIcon } from "lucide-react";
 import { errorText, useHass } from "../ha/HassContext";
 import { openHomeAssistant } from "../ha/connection";
 import type { Area, DeviceInfo } from "../ha/types";
 import { fillSame, ID_PREFIX, type Model } from "../automation";
 import { KIND_LABEL, KIND_SHORT, looksTechnical, suggestDevices, type DeviceSuggestion, type EntityInfo, type Kind } from "../discovery";
+import { isDimmable } from "../dim";
 import { startDraft } from "../drafts";
-import { recipesFor } from "../recipes";
+import { recipesFor, recipesForButton } from "../recipes";
 import { cleanName, ieeeOf, JOIN_SECONDS, useAdopt, useZigbee, type Joined, type Zigbee } from "../zigbee";
 import { EntityTile } from "../components/controls";
 import { RoomSensor } from "../components/RoomSensor";
@@ -286,14 +287,13 @@ interface Idea {
 function ideas(s: DeviceSuggestion, room: DeviceSuggestion[], infos: EntityInfo[]): Idea[] {
   const own = s.entities.filter((e) => !e.meta?.hidden);
   const out: Idea[] = [];
-  if (s.kind === "remote") out.push({ icon: Pointer, tone: "sun", title: "Taster belegen", text: "Drücken schaltet ein Licht oder Gerät um", model: { triggers: [{ k: "button", device: s.device.id, press: {} }], actions: [{ k: "do", entity: "", service: "" }] } });
   if (own.some((e) => ["window", "door", "opening"].includes(e.deviceClass)) && room.some((r) => r.kind === "thermostat")) out.push({ icon: Zap, tone: "heat", title: "Fenster offen → Heizung aus", text: "Richtet der Assistent ein („Aktualisieren“)", href: "#/einrichtung" });
   const lights = room.flatMap((r) => r.entities).filter((e) => e.domain === "light" && !e.meta?.hidden);
-  for (const { icon, tone, title, text, model } of recipesFor(own, infos)) {
+  for (const { icon, tone, title, text, model } of [...(s.kind === "remote" ? recipesForButton(s.device.id, infos) : []), ...recipesFor(own, infos)]) {
     const there = model.alias && infos.find((i) => i.domain === "automation" && i.name === model.alias && String(i.entity.attributes.id ?? "").startsWith(ID_PREFIX));
     if (there) out.push({ icon, tone, title, text: "Gibt es schon – dort das neue Gerät ergänzen", href: `#/automationen/bearbeiten/${encodeURIComponent(String(there.entity.attributes.id))}` });
     // Steht im Raum genau ein Licht, ist es gemeint
-    else out.push({ icon, tone, title, text, model: lights.length === 1 ? fillSame(model, ["light"], { k: "state", entity: lights[0].id, to: "" }) : model });
+    else out.push({ icon, tone, title, text, model: lights.length === 1 && (isDimmable(lights[0].entity) || !model.actions.some((a) => a.k === "dim")) ? fillSame(model, ["light"], { k: "state", entity: lights[0].id, to: "" }) : model });
   }
   return out.slice(0, 4);
 }

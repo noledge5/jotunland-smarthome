@@ -4,6 +4,7 @@ import { byDay, sumUp, useEnergyHistory, type Bucket, type Range } from "../ener
 import { addDays, useToday } from "../history";
 import { fmtKwh, fmtNum, fmtPower } from "../format";
 import { BarChart, Legend, TimeChart, type Series } from "./charts";
+import { Costs } from "./Price";
 import { Card, Segments, Skeleton, Stat } from "./ui";
 
 const PV = { key: "pv", label: "Erzeugt", color: "var(--sun)" };
@@ -28,8 +29,12 @@ function points(buckets: Bucket[], pick: (b: Bucket) => number | undefined): Ser
   return out;
 }
 
-export function EnergyHistory({ className = "" }: { className?: string }) {
+/** Strom in kWh oder in Euro – bleibt gewählt, bis die App neu lädt */
+let lastShow = "strom";
+
+export function EnergyHistory({ onTariff }: { onTariff: () => void }) {
   const today = useToday();
+  const [show, setShow] = useState(lastShow);
   const [range, setRange] = useState<Range>("tag");
   const [offset, setOffset] = useState(0);
   const { data, loading, error, from, to, reload, available } = useEnergyHistory(range, offset, today);
@@ -56,7 +61,10 @@ export function EnergyHistory({ className = "" }: { className?: string }) {
       : days.map((d) => ({ label: new Date(d.day).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" }), sums: d.sums })).filter((r) => r.sums.pv + r.sums.consumption > 0);
 
   return (
-    <Card title="Verlauf" icon={ChartColumn} tone="sun" className={className}>
+    <Card
+      title="Verlauf" icon={ChartColumn} tone="sun"
+      action={<Segments label="Was zeigen?" value={show} onChange={(v) => setShow((lastShow = v))} options={[{ value: "strom", label: "Strom" }, { value: "kosten", label: "Kosten" }]} />}
+    >
       <div className="range-bar">
         <Segments label="Zeitraum" value={range} onChange={(v) => (setRange(v as Range), setOffset(0))} options={[{ value: "tag", label: "Tag" }, { value: "woche", label: "Woche" }, { value: "monat", label: "Monat" }]} />
         <div className="pager">
@@ -77,6 +85,7 @@ export function EnergyHistory({ className = "" }: { className?: string }) {
       ) : (
         <div className={`history-body ${stale || loading ? "stale" : ""}`} aria-busy={loading}>
           {error && <p className="hint bad">Nicht aktualisiert: {error}</p>}
+          {show === "kosten" ? <Costs data={data} onTariff={onTariff} /> : <>
           <div className="kpis">
             <Stat label="Erzeugt" value={fmtKwh(sums!.pv)} />
             <Stat label="Verbraucht" value={fmtKwh(sums!.consumption)} />
@@ -130,6 +139,7 @@ export function EnergyHistory({ className = "" }: { className?: string }) {
               <p className="hint">Angaben in kWh, aus den Mittelwerten der Home-Assistant-Statistik berechnet. Der Stromzähler kann leicht abweichen, weil der Envoy je Phase zählt.</p>
             </details>
           )}
+          </>}
         </div>
       )}
     </Card>

@@ -155,7 +155,7 @@ function initialStates(): HassEntities {
     e("person.kim", "home", { friendly_name: "Kim" }),
     e("zone.home", 2, { friendly_name: "Zuhause", persons: ["person.alex", "person.kim"] }),
     e("weather.forecast_home", "partlycloudy", { friendly_name: "Zuhause", temperature: 9.4, temperature_unit: "°C" }),
-    e("sensor.nord_pool_ger_aktueller_preis", 0.2814, { friendly_name: "Aktueller Strompreis", unit_of_measurement: "EUR/kWh" }),
+    e("sensor.nord_pool_ger_aktueller_preis", 0.0843, { friendly_name: "Nord Pool GER Aktueller Preis", unit_of_measurement: "EUR/kWh", state_class: "measurement" }),
 
     e("input_boolean.jotunland_abwesend", "off", { friendly_name: "Abwesend", icon: "mdi:airplane" }),
     e("input_boolean.jotunland_sommerbetrieb", "off", { friendly_name: "Sommerbetrieb (Pellets aus)" }),
@@ -209,7 +209,7 @@ const JOINING = [
 export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
   const states = initialStates();
   const reg = initialRegistry();
-  const userData: Record<string, unknown> = {};
+  const userData: Record<string, unknown> = { jotunland_stromtarif: [{ ab: "", art: "boerse", ct: 17.4, einspeisung: 7.94 }] };
   const push = () => {
     if (heatPlan) heatPlan();
     onChange({ ...states });
@@ -289,6 +289,7 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     set("sensor.wallbox_status", wb > 0 ? "Lädt" : "Angesteckt");
     set("sensor.ac_thor_leistung", Math.round(thor));
     set("sensor.ac_thor_temperatur", Math.round((temp + thor / 60000) * 10) / 10);
+    set("sensor.nord_pool_ger_aktueller_preis", sim.price);
     set("sun.sun", sim.day ? "above_horizon" : "below_horizon", sunAt(Date.now()));
     // Im Flur geht immer mal jemand vorbei
     const sec = (Date.now() / 1000) % 75;
@@ -403,6 +404,11 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
           areas.push(a);
           return a as T;
         }
+        case "config_entries/get":
+          return (rest.domain === "nordpool" ? [{ entry_id: "demo_nordpool", domain: "nordpool", title: "Nord Pool" }] : []) as T;
+        case "call_service":
+          if (rest.domain === "nordpool") return { response: { GER: demoPrices(String((rest.service_data as { date: string }).date)) } } as T;
+          throw new Error(`Demo kennt ${String(rest.domain)}.${String(rest.service)} nicht`);
         case "config_entries/flow/progress":
           return [{ flow_id: "demo", handler: "kiwigrid", context: { source: "zeroconf", title_placeholders: { name: "gridBox" } } }] as T;
         case "input_number/create":
@@ -603,6 +609,8 @@ interface Sim {
   grid: number;
   soc: number;
   day: boolean;
+  /** Börsenpreis, EUR/kWh */
+  price: number;
 }
 const simCache = new Map<number, Sim[]>();
 
@@ -613,7 +621,7 @@ function simDay(day: number): Sim[] {
   const r = rand(day / DAY_MS);
   const sunny = 0.55 + 0.45 * r;
   const carDay = day === dayStart(Date.now()) || r > 0.35;
-  let soc = 34 + r * 12;
+  let soc = 19 + r * 9;
   for (let i = 0; i < 288; i++) {
     const h = i / 12;
     const noise = (rand(day / DAY_MS + i * 1.7) + rand(day / DAY_MS + (i >> 1) * 3.1) + rand(day / DAY_MS + (i >> 2) * 5.3)) / 3;
@@ -627,13 +635,26 @@ function simDay(day: number): Sim[] {
     rest -= wallbox;
     const charge = soc < 100 ? Math.min(3000, Math.max(0, rest)) : 0;
     const thor = h > 9 && soc > 90 ? Math.max(0, Math.min(3000, rest - charge)) : 0;
-    const battery = rest < 0 && soc > 12 ? Math.min(3000, -rest) : -charge;
+    // Nach trüben Tagen lädt die Batterie nachts günstig aus dem Netz
+    const battery = h >= 2 && h < 4 && sunny < 0.85 ? -1800 : rest < 0 && soc > 12 ? Math.min(3000, -rest) : -charge;
     const grid = house + wallbox + thor - pv - battery;
     soc = Math.max(10, Math.min(100, soc - battery / 12 / 100));
-    out.push({ pv, house, wallbox, thor, battery, grid, soc, day: pv > 0 });
+    out.push({ pv, house, wallbox, thor, battery, grid, soc, day: pv > 0, price: demoPrice(day, Math.floor(i / 3) / 4) });
   }
   simCache.set(day, out);
   return out;
+}
+/** Börsenpreis je Viertelstunde: morgens und abends teuer, mittags drückt die Sonne ihn, nachts ruht er */
+function demoPrice(day: number, h: number): number {
+  const n = day / DAY_MS, hill = (at: number, w: number, size: number) => size * Math.exp(-(((h - at) / w) ** 2));
+  const ct = 8.6 + 3 * rand(n + 11) + hill(7.6, 1.6, 4.4) + hill(19.2, 2.1, 8.6) - hill(13.2, 2.9, 5 + 5 * rand(n)) - hill(3, 2.4, 1.6) + 1.1 * (rand(n + h * 4.3) - 0.5);
+  return Math.round(ct * 100) / 10000;
+}
+/** Antwort von nordpool.get_prices_for_date: EUR je MWh. Der nächste Tag steht erst nach 13 Uhr fest */
+function demoPrices(date: string) {
+  const day = new Date(`${date}T00:00:00`).getTime();
+  if (day > Date.now() && (day > dayStart(Date.now()) + 1.5 * DAY_MS || new Date().getHours() < 13)) return [];
+  return Array.from({ length: 96 }, (_, i) => ({ start: new Date(day + i * 900_000).toISOString(), end: new Date(day + (i + 1) * 900_000).toISOString(), price: Math.round(demoPrice(day, i / 4) * 100_000) / 100 }));
 }
 const simAt = (t: number): Sim => {
   const day = dayStart(t);
@@ -656,6 +677,7 @@ const FIELD: Record<string, (x: Sim) => number> = {
   "sensor.wallbox_leistung": (x) => x.wallbox,
   "sensor.ac_thor_leistung": (x) => x.thor,
   "sensor.jotunland_pv_ueberschuss": (x) => Math.max(0, x.pv - x.house + Math.min(0, x.battery)),
+  "sensor.nord_pool_ger_aktueller_preis": (x) => x.price,
 };
 
 function demoStatistics(from: number, to: number, ids: string[], steps: number) {
@@ -722,7 +744,7 @@ function demoHistory(start: number, ids: string[], states: HassEntities) {
       const wave = Math.sin(((h - 9) / 24) * 2 * Math.PI) + 0.25 * rand(seed + t / STEP_MS);
       if (id === "sensor.wallbox_status") add(t, simAt(t).wallbox > 0 ? "Lädt" : carAway(h) ? "Bereit" : "Angesteckt");
       else if (ROUTINE[id]) add(t, ROUTINE[id](h, Math.floor(dayStart(t) / DAY_MS)));
-      else if (FIELD[id]) add(t, String(Math.round(FIELD[id](simAt(t)))));
+      else if (FIELD[id]) add(t, String(id.endsWith("_preis") ? simAt(t).price : Math.round(FIELD[id](simAt(t)))));
       else if (e.attributes.device_class === "temperature") add(t, (value + wave * (/kessel|puffer|thor/.test(id) ? 5 : 0.8)).toFixed(1));
       else if (e.attributes.device_class === "humidity") add(t, String(Math.round(value + wave * 4)));
       else if (id.startsWith("climate.")) {

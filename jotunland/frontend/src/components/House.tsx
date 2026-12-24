@@ -6,7 +6,8 @@ import { store, useStates } from "../ha/store";
 import { balance, headline, useEnergy } from "../energy";
 import type { Moment } from "../lapse";
 import { part } from "./part";
-import { fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, QUIET_W, unavailable, watts } from "../format";
+import { cents, fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, QUIET_W, unavailable, watts } from "../format";
+import { priceOf, tariffAt, useTariffs } from "../price";
 import { CROP, H, PARTS, W } from "../stage/shape";
 import { linkOf } from "./feedback";
 import { acThorRoles } from "./systems";
@@ -33,11 +34,12 @@ function EnergyHeadline({ then }: { then?: Moment }) {
 
 /* ---------------------------------------------------------- Schilder ---- */
 
+type Target = SheetTarget | { kind: "page"; hash: string };
 interface Pin {
   id: string;
   name: string;
   value: string;
-  target?: SheetTarget;
+  target?: Target;
 }
 type Layout = Record<string, [number, number]>;
 
@@ -53,13 +55,13 @@ const samePins = (a: Pin[], b: Pin[]) => a.length === b.length && a.every((p, i)
 function usePinReader() {
   const { mapping, rooms, infos, meta } = useHass();
   const thor = useMemo(() => acThorRoles(infos), [infos]);
-  // Raumfühler (Zigbee benennt sie …_temperature / …_humidity), Strompreis und Wetter: nur einmal suchen
+  const { tariffs } = useTariffs();
+  // Raumfühler (Zigbee benennt sie …_temperature / …_humidity) und Wetter: nur einmal suchen
   const found = useMemo(() => {
     const roomIds = new Set(rooms.flatMap((r) => [r.climate, r.humidity]));
     const ids = new Set(infos.map((i) => i.id));
     return {
       weather: infos.find((i) => i.domain === "weather")?.id,
-      price: infos.find((i) => i.domain === "sensor" && /^(EUR|€|ct)\/kWh$/.test(i.unit) && num(i.entity) !== undefined)?.id,
       probes: infos
         .filter((i) => /^sensor\..+_temperature$/.test(i.id) && i.deviceClass === "temperature" && !roomIds.has(i.id) && ids.has(i.id.replace(/_temperature$/, "_humidity")))
         .map((i) => i.id),
@@ -105,10 +107,10 @@ function usePinReader() {
     const weather = found.weather ? s[found.weather] : undefined, outside = slot("pellet.outside_temp");
     if (typeof weather?.attributes.temperature === "number") pins.push({ id: "aussen", name: `Außen · ${fmtState(weather)}`, value: fmtTemp(weather.attributes.temperature), target: entity(weather.entity_id) });
     else if (outside) pins.push({ id: "aussen", name: "Außen", value: fmtTemp(num(outside)), target: entity(outside.entity_id) });
-    const price = found.price ? s[found.price] : undefined;
-    if (price && num(price) !== undefined) {
-      const ct = /^ct/.test(String(price.attributes.unit_of_measurement)) ? num(price)! : num(price)! * 100;
-      pins.push({ id: "preis", name: "Strompreis", value: `${fmtNum(ct, 1)} ct/kWh`, target: entity(price.entity_id) });
+    const spot = cents(slot("energy.price")), tariff = tariffAt(tariffs, Date.now());
+    if (spot !== undefined) {
+      const total = tariff?.art === "boerse" ? priceOf(tariff, spot) : undefined;
+      pins.push({ id: "preis", name: total === undefined ? "Börsenpreis" : "Strompreis", value: `${fmtNum(total ?? spot, 1)} ct/kWh`, target: total === undefined ? entity(mapping["energy.price"]) : { kind: "page", hash: "#/energie" } });
     }
     for (const id of found.probes) {
       const e = s[id], hum = s[id.replace(/_temperature$/, "_humidity")];
@@ -119,10 +121,10 @@ function usePinReader() {
       if (s[id] && !unavailable(s[id])) pins.push({ id, name: label, value: fmtState(s[id]), target: entity(id) });
     }
     return pins;
-  }, [mapping, rooms, meta, thor, found]);
+  }, [mapping, rooms, meta, thor, found, tariffs]);
 }
 
-const openTarget = (t: SheetTarget) => (t.kind === "entity" ? openEntity(t.id) : t.kind === "room" ? openRoom(t.climate) : openSystem(t.id));
+const openTarget = (t: Target) => (t.kind === "page" ? void (window.location.hash = t.hash) : t.kind === "entity" ? openEntity(t.id) : t.kind === "room" ? openRoom(t.climate) : openSystem(t.id));
 
 /** Antippbare Bauteile auf dem Handy: Mitte und Größe in den Maßen des Hausbilds */
 const ZONES: [string, string, number, number, number, number][] = [

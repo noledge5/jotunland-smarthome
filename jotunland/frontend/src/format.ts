@@ -27,6 +27,17 @@ export function watts(e?: HassEntity): number | undefined {
   return u === "kW" ? v * 1000 : u === "MW" ? v * 1e6 : v;
 }
 
+/** Faktor auf ct/kWh: Börsenpreise kommen je nach Integration in EUR/kWh, ct/kWh oder EUR/MWh */
+export function centFactor(e?: HassEntity): number {
+  const u = String(e?.attributes.unit_of_measurement ?? "");
+  return /^c/i.test(u) ? 1 : /MWh$/.test(u) ? 0.1 : 100;
+}
+/** Preis in ct/kWh */
+export function cents(e?: HassEntity): number | undefined {
+  const v = num(e);
+  return v === undefined ? undefined : v * centFactor(e);
+}
+
 /** unter dieser Leistung gilt ein Weg als ruhig (Messrauschen) */
 export const QUIET_W = 50;
 
@@ -47,6 +58,9 @@ export const nb = (text: string) => text.replace(/(\d) (?=[^\s\d–·])/g, "$1\u
 export const quoted = (text: string) => `„${text.replace(/„/g, "‚").replace(/“/g, "‘")}“`;
 
 export const fmtKwh = (v: number | undefined): string => (v === undefined ? "–" : `${nf(Math.abs(v) >= 100 ? 0 : 1).format(v)} kWh`);
+
+export const fmtEuro = (v: number | undefined): string => (v === undefined ? "–" : `${nf(Math.abs(v) >= 1000 ? 0 : 2).format(v)} €`);
+export const fmtCent = (v: number | undefined): string => (v === undefined ? "–" : `${nf(1).format(v)} ct`);
 
 export function fmtTemp(v: number | undefined): string {
   return v === undefined ? "–" : `${nf(1).format(v)} °C`;

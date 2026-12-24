@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
 /* Diagramme zeichnen in echter Pixelbreite: Schrift und Linien bleiben auf jedem Gerät gleich groß. */
 
@@ -40,7 +40,7 @@ export interface Series {
 const PAD = { l: 34, r: 10, t: 22, b: 22 };
 
 /** Zeitverlauf mit Fadenkreuz. Eine gemeinsame Achse für alle Reihen. */
-export function TimeChart({ series, from, to, height = 200, format, tick, xTicks, label, zero, max: fixedMax, ticks: tickCount = 4, unit }: {
+export function TimeChart({ series, from, to, height = 200, format, tick, xTicks, label, zero, max: fixedMax, ticks: tickCount = 4, unit, bands, now }: {
   series: Series[];
   from: number;
   to: number;
@@ -56,9 +56,14 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
   ticks?: number;
   /** Einheit der Achse, steht einmal oben links */
   unit?: string;
+  /** hervorgehobene Zeiten */
+  bands?: { start: number; end: number }[];
+  /** Strich für jetzt; was davor liegt, tritt zurück */
+  now?: number;
 }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [at, setAt] = useState<number>();
+  const clip = useId();
   const box = useMemo(() => {
     let lo = Infinity, hi = -Infinity;
     for (const s of series) for (const p of s.points) if (p.v !== undefined) (lo = Math.min(lo, p.v)), (hi = Math.max(hi, p.v));
@@ -72,6 +77,7 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
   const iw = Math.max(1, w - PAD.l - PAD.r), ih = height - PAD.t - PAD.b;
   const x = (t: number) => PAD.l + ((t - from) / (to - from)) * iw;
   const y = (v: number) => PAD.t + (1 - (v - box!.lo) / (box!.hi - box!.lo)) * ih;
+  const picks = (bands ?? []).map((b) => ({ x: x(b.start), width: Math.max(2, x(b.end) - x(b.start)) }));
 
   const paths = useMemo(() => {
     if (!box || !w) return [];
@@ -136,11 +142,28 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
             </g>
           ))}
           {unit && <text className="axis" x={0} y={9}>{unit}</text>}
-          {xTicks.map((k, i) => (
-            <text key={k.t} className="axis" x={x(k.t)} y={height - 5} textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}>{k.label}</text>
+          {xTicks.map((k) => (
+            <text key={k.t} className="axis" x={x(k.t)} y={height - 5} textAnchor={k.t <= from ? "start" : k.t >= to ? "end" : "middle"}>{k.label}</text>
           ))}
+          {picks.map((r) => <rect key={r.x} className="pick-band" {...r} y={PAD.t} height={ih} rx={4} />)}
           {paths.map((p, i) => p.area && <path key={`a${series[i].key}`} d={p.area} fill={series[i].color} opacity={0.14} />)}
           {paths.map((p, i) => <path key={series[i].key} d={p.line} fill="none" stroke={series[i].color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
+          {picks.length > 0 && (
+            <>
+              <clipPath id={clip}>{picks.map((r) => <rect key={r.x} {...r} y={0} height={height} />)}</clipPath>
+              {paths.map((p, i) => <path key={series[i].key} className="pick-line" d={p.line} clipPath={`url(#${clip})`} />)}
+            </>
+          )}
+          {now !== undefined && now > from && now < to && (
+            <>
+              <rect className="past" x={PAD.l} width={x(now) - PAD.l} y={PAD.t - 3} height={ih + 6} />
+              <line className="now" x1={x(now)} x2={x(now)} y1={PAD.t} y2={PAD.t + ih} />
+              {series.map((s) => {
+                const v = valueAt(s, now);
+                return v === undefined ? null : <circle key={s.key} cx={x(now)} cy={y(v)} r={5} className="now-dot" />;
+              })}
+            </>
+          )}
           {cursor !== undefined && (
             <>
               <line className="cursor" x1={x(cursor)} x2={x(cursor)} y1={PAD.t} y2={PAD.t + ih} />
@@ -173,10 +196,10 @@ const TipRow = ({ color, value, label }: { color: string; value: string; label: 
   <span className="tip-row"><i style={{ background: color }} /><b>{value}</b><small>{label}</small></span>
 );
 
-/** Gruppierte Säulen je Tag */
+/** Gruppierte Säulen je Stunde oder Tag */
 export function BarChart({ groups, series, height = 200, format, tick, label, unit }: {
-  groups: { key: number; label: string; title: string; values: (number | undefined)[] }[];
-  series: { key: string; label: string; color: string }[];
+  groups: { key: number; label: string; title: string; values: (number | undefined)[]; /** letzte Zeile beim Antippen */ note?: string }[];
+  series: { key: string; label: string; color: string; /** steht auf der Säule davor */ stack?: boolean }[];
   height?: number;
   format: (v: number) => string;
   tick: (v: number) => string;
@@ -185,12 +208,16 @@ export function BarChart({ groups, series, height = 200, format, tick, label, un
 }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [at, setAt] = useState<number>();
-  const hi = Math.max(0, ...groups.flatMap((g) => g.values.map((v) => v ?? 0)));
+  /** Säulen einer Gruppe, von unten nach oben */
+  const bars: number[][] = [];
+  series.forEach((s, i) => (s.stack && bars.length ? bars[bars.length - 1].push(i) : bars.push([i])));
+  const plus = (v?: number) => Math.max(0, v ?? 0);
+  const hi = Math.max(0, ...groups.flatMap((g) => bars.map((b) => b.reduce((a, i) => a + plus(g.values[i]), 0))));
   const ticks = niceTicks(0, hi || 1);
   const top = ticks[ticks.length - 1];
   const iw = Math.max(1, w - PAD.l - PAD.r), ih = height - PAD.t - PAD.b;
   const band = iw / Math.max(1, groups.length);
-  const bw = Math.max(2, Math.min(18, (band * 0.72 - 2 * (series.length - 1)) / series.length));
+  const bw = Math.max(2, Math.min(18, (band * 0.72 - 2 * (bars.length - 1)) / bars.length));
   const every = Math.ceil(groups.length / Math.max(1, Math.floor(iw / 34)));
   const y = (v: number) => PAD.t + (1 - v / top) * ih;
   const cx = (i: number) => PAD.l + band * (i + 0.5);
@@ -220,12 +247,18 @@ export function BarChart({ groups, series, height = 200, format, tick, label, un
           {g && <rect className="band" x={PAD.l + band * at!} y={PAD.t} width={band} height={ih} rx={6} />}
           {groups.map((x, i) => (
             <g key={x.key}>
-              {x.values.map((v, k) => {
-                if (!v) return null;
-                const h = Math.max(1, (v / top) * ih);
-                const left = cx(i) - (series.length * bw + (series.length - 1) * 2) / 2 + k * (bw + 2);
-                const r = Math.min(4, bw / 2, h);
-                return <path key={series[k].key} fill={series[k].color} d={`M${left},${PAD.t + ih}v${-(h - r)}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}v${h - r}z`} />;
+              {bars.map((b, k) => {
+                const left = cx(i) - (bars.length * bw + (bars.length - 1) * 2) / 2 + k * (bw + 2);
+                // Was in einem Stapel dünner als ein Strich wäre, steht nur beim Antippen und in der Tabelle
+                const parts = b.filter((n) => (plus(x.values[n]) / top) * ih > (b.length > 1 ? 0.6 : 0));
+                let base = PAD.t + ih;
+                return parts.map((n, j) => {
+                  const full = (plus(x.values[n]) / top) * ih, gap = j ? 2 : 0, h = Math.max(1, full - gap);
+                  const r = j === parts.length - 1 ? Math.min(4, bw / 2, h) : 0;
+                  const d = `M${left},${base - gap}v${-(h - r)}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}v${h - r}z`;
+                  base -= full;
+                  return <path key={series[n].key} fill={series[n].color} d={d} />;
+                });
               })}
               {i % every === 0 && <text className="axis" x={cx(i)} y={height - 5} textAnchor="middle">{x.label}</text>}
             </g>
@@ -236,6 +269,7 @@ export function BarChart({ groups, series, height = 200, format, tick, label, un
         <Tip x={cx(at!)} w={w}>
           <time>{g.title}</time>
           {series.map((s, k) => <TipRow key={s.key} color={s.color} value={g.values[k] === undefined ? "–" : format(g.values[k]!)} label={s.label} />)}
+          {g.note && <small>{g.note}</small>}
         </Tip>
       )}
     </div>

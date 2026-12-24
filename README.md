@@ -10,7 +10,7 @@ Sie ist fürs Handy und den Desktop gebaut und zeigt alle Geräte an einem Ort:
 | **Energie** | Energiefluss live mit Anteilen von Dach, Batterie und Netz, Verlauf nach Tag/Woche/Monat mit Autarkie und Ladestand, Stromkosten und Ersparnis in Euro, Strompreis heute und morgen mit der günstigsten Zeit, Batterie, Wallbox mit Lademodus (Aus / Sofort / PV-Überschuss / Min + PV), AC THOR / Warmwasser |
 | **Geräte** | Alle Zigbee- und sonstigen Geräte nach Raum gruppiert: Licht (mit Dimmer), Steckdosen, Rollläden, Sensoren. Antippen öffnet Bedienung, Verlauf und Umbenennen. „Neues Gerät“ koppelt Zigbee-Geräte und vergibt Name und Raum |
 | **Verlauf** | Wann AC THOR und Wallbox gelaufen sind (Zeitstrahl, Dauer, kWh) und was wann passiert ist: Automationen, Entscheidungen der Regelungen, Eingriffe von Hand |
-| **Automationen** | Eigene Abläufe bauen (Wenn → Nur wenn → Dann, mit geführten Vorlagen; Taster und Fernbedienungen per Tastendruck erkannt, Dimmen durch Halten), Rückblick auf die letzten sieben Tage, letzte Läufe mit Grund, an/aus und manuell auslösen, Skripte starten, alle Stellschrauben (Temperaturen, Zeiten, Ladestrom …) |
+| **Automationen** | Eigene Abläufe bauen (Wenn → Nur wenn → Dann, mit geführten Vorlagen; Taster und Fernbedienungen per Tastendruck erkannt, Dimmen durch Halten; Geräte zur günstigsten Zeit einschalten), Rückblick auf die letzten sieben Tage, letzte Läufe mit Grund, an/aus und manuell auslösen, Skripte starten, alle Stellschrauben (Temperaturen, Zeiten, Ladestrom …) |
 | **Einrichtung** | Assistent mit Ein-Klick-Aktionen, automatische Geräteerkennung und Zuordnung, Namens- und Raumvorschläge, Installation der Automationen |
 
 Jotunland läuft als Home-Assistant-Add-on und spricht über die WebSocket-API mit

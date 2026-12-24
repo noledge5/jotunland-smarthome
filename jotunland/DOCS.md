@@ -61,6 +61,14 @@ gespart haben.
   einmal lange halten und loslassen. Meldet der Taster das Loslassen nicht, macht jeder Druck eine Stufe – das liegt am
   Gerät. Stufenlos geht es laut Zigbee2MQTT zum Beispiel mit IKEA Rodret und Styrbar, dem Hue-Dimmschalter und dem
   Aqara-Taster WXKG11LM. Die SONOFF-Taster SNZB-01 und SNZB-01P können nur Stufen.
+- **Zur günstigsten Zeit:** Der Ablauf sucht selbst die billigsten Stunden am Stück und startet, wenn sie anfangen. Du
+  sagst nur, wie lange das Gerät läuft und ob es in einem Zeitraum fertig sein soll, etwa zwischen 20 und 6 Uhr.
+  - Braucht die Integration **Nord Pool** und einmal Einrichtung → „Aktualisieren“, damit Home Assistant die Preise kennt.
+  - Das Gerät muss loslaufen, sobald es Strom bekommt: Spülmaschine einräumen, Programm starten, Steckdose aus. Nach dem
+    Speichern bereitet der Baukasten auf Wunsch auch das Ausschalten danach vor.
+  - Fehlen die Preise, startet er so spät wie möglich im Zeitraum, damit nichts ausfällt. War Home Assistant gerade aus,
+    holt er den Start zwei Minuten nach dem Hochfahren nach.
+  - Scheint die Sonne vorher, muss er nicht warten: zusätzlich „PV-Überschuss“ als Auslöser wählen, es genügt eines.
 - Unter **Letzte Läufe** steht, wann er lief und woran es lag, wenn nicht.
 - Abläufe aus dem Editor von Home Assistant öffnet der Baukasten nur, wenn er sie vollständig darstellen kann.
 

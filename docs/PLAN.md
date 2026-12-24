@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 24.12.2026 · Add-on 1.9.0 · Paket-Version 12
+Stand: 24.12.2026 · Add-on 1.10.0 · Paket-Version 13
 
 ## Stand heute
 
@@ -144,7 +144,25 @@ Entscheidungen dazu:
 - Antwortet Nord Pool nicht, sagt Home Assistant das erst nach gut 20 Sekunden. Nach 2,5 Sekunden zeigt die Karte deshalb,
   was die Statistik vom Tag schon weiß. Veröffentlichte Preise merkt sich der Browser (`jotunland.preise`).
 - Handyseiten auf Überbreite immer gegen `visualViewport.width` prüfen: `innerWidth` wächst mit, wenn etwas zu breit ist.
-- Nächste Idee: die günstigste Zeit im Baukasten nutzen („Spülmaschine in den günstigsten zwei Stunden“).
+
+## Erledigt mit 1.10.0: Zur günstigsten Zeit
+
+- **Am Haus noch prüfen:** Die Preise kamen beim Testen von einem nachgebauten Nord-Pool-Server, Home Assistant 2026.2 war
+  echt. Die Vorlage „Auto günstig laden“ wartet auf die Wallbox.
+- Die Preise von gestern bis morgen hält `sensor.jotunland_strompreise` im Paket vor, denn eine Vorlage darf keine Aktion
+  aufrufen. Er fragt Nord Pool nur, bis ein Tag da ist, und übersteht Neustart und Ausfall.
+- Gerechnet wird zweimal, in der Vorlage des Auslösers und in `cheap.ts` für Vorschau und Rückblick. Verglichen wurden
+  400 Zufallsfälle, 14 davon stehen fest in `guenstig.test.ts`, auch die Tage mit 23 und 25 Stunden.
+- Warum kein Warten im Lauf („erst um 1 Uhr weitermachen“): Ein Neustart beendet jeden laufenden Ablauf. So prüft Home
+  Assistant jede Minute neu und merkt sich nichts, außer wann der Ablauf zuletzt lief.
+- Vor den eigenen Bedingungen steht deshalb eine, die doppelte Starts verhindert. Darin steckt der Zeitpunkt des
+  Speicherns: Ohne ihn holte ein frischer Ablauf nach einem Neustart ein Ende nach, das es für ihn nie gab. Nur nach
+  einem Stromausfall kann er trotzdem doppelt starten: Home Assistant sichert den letzten Lauf alle 15 Minuten.
+- Ein Auslöser springt nur an, wenn die Vorlage von falsch auf wahr wechselt. Deshalb ist eine Minute vor dem nächsten
+  Zeitraum Ruhe. Ohne sie ging das Nachholen nach einem Neustart in den nächsten Start über, und der fiel aus: in der
+  Simulation bei 75 von 1.500 zufälligen Neustarts, seitdem bei keinem.
+- Unter 0,1 ct Unterschied wartet er nicht länger. „Egal wann“ meint den Kalendertag, damit Karte und Ablauf dasselbe sagen.
+- „Auto günstig laden“ stellt nur von „PV-Überschuss“ auf „Sofort“ um. Wer „Aus“ gewählt hat, behält das.
 
 ## Merkzettel
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.10.0
+Geräte zur günstigsten Zeit einschalten (Paket-Version 13 – nach dem Update einmal Einrichtung → „Aktualisieren“,
+sonst kennt Home Assistant die Preise im Voraus nicht)
+
+**Automationen**
+- **Zur günstigsten Zeit einschalten**: neue Vorlage. Du sagst, wie lange ein Gerät läuft. Home Assistant sucht dazu die
+  billigsten Stunden am Stück und startet es, auf Wunsch nur in einem Zeitraum wie 20 bis 6 Uhr
+- Schon beim Einstellen siehst du die Kurve mit den gewählten Stunden, ihren Preis und wie viel weniger das ist als im
+  Tagesschnitt. Der Rückblick zeigt, wann das Gerät in den letzten sieben Tagen gelaufen wäre
+- Nach dem Speichern bereitet der Baukasten auf Wunsch das Ausschalten danach vor
+- **Strom ist günstig**: Meldung aufs Handy, wenn tagsüber die billigsten Stunden anfangen und bis wann sie dauern
+- **Auto günstig laden**: nachts in den billigsten Stunden, sonst mit Sonne. Die Vorlage erscheint, sobald die Wallbox
+  verbunden ist
+- Es fällt nichts aus: Fehlen die Preise, startet das Gerät so spät wie möglich im Zeitraum. War Home Assistant gerade
+  aus, holt es den Start zwei Minuten nach dem Hochfahren nach
+
+**Energie**
+- Karte „Strompreis“: Mit einem Tipp wird aus der angezeigten günstigsten Zeit ein fertiger Ablauf
+
 ## 1.9.0
 Stromkosten und Strompreis (Paket-Version bleibt 12 – keine Neuinstallation nötig)
 

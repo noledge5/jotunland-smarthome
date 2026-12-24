@@ -248,8 +248,9 @@ export function useEnergyHistory(range: Range, offset: number, today: number) {
         fetchPeriod(range === "tag" ? "5minute" : "hour", from, to),
         slots.some(([slot]) => slot === "battery") ? fetchPeriod("hour", addDays(from, -LEAD_DAYS), from) : [],
       ]);
-      // 5-Minuten-Werte hebt HA nur begrenzt auf → ältere Tage aus Stundenwerten
-      if (range === "tag" && !buckets.some((b) => b.pv !== undefined)) buckets = await fetchPeriod("hour", from, to);
+      // 5-Minuten-Werte hebt HA nur begrenzt auf → was davor fehlt, kommt aus Stundenwerten
+      const first = buckets.find((b) => b.pv !== undefined || b.grid !== undefined)?.start ?? to;
+      if (range === "tag" && first - from >= 3_600_000) buckets = [...(await fetchPeriod("hour", from, first)).filter((b) => b.end <= first), ...buckets.filter((b) => b.start >= first)];
       if (req !== request.current) return;
       setData({ from, to, range, buckets, lead });
       setError(undefined);

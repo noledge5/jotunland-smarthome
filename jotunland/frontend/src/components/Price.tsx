@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, Euro, SlidersHorizontal, TrendingDown, TrendingUp } from "lucide-react";
-import { cents, fmtCent, fmtEuro, fmtKwh, fmtNum } from "../format";
+import { cents, fmtCent, fmtEuro, fmtKwh, fmtNum, fmtTick } from "../format";
 import { useEntity, useHass } from "../ha/HassContext";
 import { addDays, fmtClock, useToday } from "../history";
 import { cheapest, costGroups, costsOf, levelOf, meanPrice, priceOf, sumCosts, tariffAt, totals, usePrices, useTariffs } from "../price";
@@ -66,7 +66,7 @@ export function PriceCard({ onTariff }: { onTariff: () => void }) {
           label={`Strompreis ${two ? "heute und morgen" : "heute"}`} height={170} from={today} to={to} unit="ct" ticks={3} now={now} xTicks={ticks}
           bands={[best && best.start > now ? best : undefined, next].filter((x) => !!x)}
           series={[{ key: "preis", label: "je kWh", color: "var(--grid)", step: true, points: [...list.map((p) => ({ t: p.start, v: p.ct })), { t: list[list.length - 1].end, v: list[list.length - 1].ct }] }]}
-          format={fmtCent} tick={(v) => fmtNum(v, v % 1 ? 1 : 0)}
+          format={fmtCent} tick={fmtTick}
         />
       )}
       {list.some((p) => p.start > now) && (
@@ -137,7 +137,7 @@ export function Costs({ data, onTariff }: { data: EnergyHistory; onTariff: () =>
           </div>
           <Legend items={[{ ...PAID, label: "Bezahlt" }, { ...SUN, label: `Sonne spart ${fmtEuro(s.sun)}` }, { ...BATTERY, label: `Batterie spart ${fmtEuro(s.battery)}` }]} />
           <BarChart
-            label={`Stromkosten je ${hourly ? "Stunde" : "Tag"}`} height={220} unit="€" series={[PAID, SUN, BATTERY]} format={fmtEuro} tick={(v) => fmtNum(v, Number.isInteger(v) ? 0 : Number.isInteger(+(v * 10).toFixed(6)) ? 1 : 2)}
+            label={`Stromkosten je ${hourly ? "Stunde" : "Tag"}`} height={220} unit="€" series={[PAID, SUN, BATTERY]} format={fmtEuro} tick={fmtTick}
             groups={groups.map(({ start, sums }) => ({
               key: start,
               label: hourly ? String(new Date(start).getHours()) : data.range === "woche" ? new Date(start).toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "") : String(new Date(start).getDate()),

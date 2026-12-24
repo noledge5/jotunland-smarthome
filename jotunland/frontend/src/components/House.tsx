@@ -7,7 +7,7 @@ import { balance, headline, useEnergy } from "../energy";
 import type { Moment } from "../lapse";
 import { part } from "./part";
 import { cents, fmtNum, fmtPower, fmtState, fmtTarget, fmtTemp, name, num, QUIET_W, unavailable, watts } from "../format";
-import { priceOf, tariffAt, useTariffs } from "../price";
+import { livePrice, useTariffs } from "../price";
 import { CROP, H, PARTS, W } from "../stage/shape";
 import { linkOf } from "./feedback";
 import { acThorRoles } from "./systems";
@@ -107,9 +107,8 @@ function usePinReader() {
     const weather = found.weather ? s[found.weather] : undefined, outside = slot("pellet.outside_temp");
     if (typeof weather?.attributes.temperature === "number") pins.push({ id: "aussen", name: `Außen · ${fmtState(weather)}`, value: fmtTemp(weather.attributes.temperature), target: entity(weather.entity_id) });
     else if (outside) pins.push({ id: "aussen", name: "Außen", value: fmtTemp(num(outside)), target: entity(outside.entity_id) });
-    const spot = cents(slot("energy.price")), tariff = tariffAt(tariffs, Date.now());
+    const spot = cents(slot("energy.price")), total = livePrice(tariffs, spot);
     if (spot !== undefined) {
-      const total = tariff?.art === "boerse" ? priceOf(tariff, spot) : undefined;
       pins.push({ id: "preis", name: total === undefined ? "Börsenpreis" : "Strompreis", value: `${fmtNum(total ?? spot, 1)} ct/kWh`, target: total === undefined ? entity(mapping["energy.price"]) : { kind: "page", hash: "#/energie" } });
     }
     for (const id of found.probes) {

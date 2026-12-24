@@ -55,6 +55,11 @@ export function tariffAt(list: Tariff[], t: number): Tariff | undefined {
 /** Was eine kWh wirklich kostet. Ohne Börsenpreis weiß das nur ein fester Tarif */
 export const priceOf = (t: Tariff | undefined, spot?: number): number | undefined =>
   !t ? undefined : t.art === "fest" ? t.ct : spot === undefined ? undefined : spot * VAT + t.ct;
+/** Was die kWh jetzt kostet, wenn sich der Preis über den Tag ändert. Ein fester Preis ist keine Nachricht */
+export function livePrice(tariffs: Tariff[], spot?: number): number | undefined {
+  const t = tariffAt(tariffs, Date.now());
+  return t?.art === "boerse" ? priceOf(t, spot) : undefined;
+}
 /** Der Aufschlag, wenn bei diesem Börsenpreis die kWh insgesamt `total` kostet */
 export const surchargeOf = (total: number, spot: number) => Math.round((total - spot * VAT) * 100) / 100;
 
@@ -231,43 +236,73 @@ async function askPast(ws: Ws, sensor: string, day: number): Promise<Price[]> {
 }
 
 /** Je Tag, was bekannt ist. full: der ganze Tag steht fest */
-const known = createStore<Record<number, { list: Price[]; full: boolean }>>({});
+type Days = Record<number, { list: Price[]; full: boolean }>;
+const known = createStore<Days>({});
+/** Sensor, zu dem `known` gehört */
+let owner: string | undefined;
 const asked = new Set<number>();
-onReset.add(() => (known.set({}), asked.clear()));
+onReset.add(() => (known.set({}), asked.clear(), (owner = undefined)));
+
+/* Veröffentlichte Preise ändern sich nicht mehr: Der Browser merkt sie sich, dann stehen sie beim Öffnen sofort da */
+const CACHE = "jotunland.preise";
+function recall(sensor: string): Days {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE) ?? "null") as { sensor: string; days: Days } | null;
+    return (c?.sensor === sensor && c.days) || {};
+  } catch {
+    return {};
+  }
+}
+function remember(sensor: string, today: number) {
+  try {
+    localStorage.setItem(CACHE, JSON.stringify({ sensor, days: Object.fromEntries(Object.entries(known.get()).filter(([day, d]) => d.full && Number(day) >= today)) }));
+  } catch {
+    /* dann eben jedes Mal fragen */
+  }
+}
 
 async function want(ws: Ws, sensor: string, day: number, past: boolean) {
   if (known.get()[day]?.full || asked.has(day)) return;
   asked.add(day);
+  const put = (list: Price[], full: boolean) => known.set((k) => (!list.length || k[day]?.full ? k : { ...k, [day]: { list, full } }));
+  const soFar = async () => past && put(await askPast(ws, sensor, day), false);
+  // Antwortet die Börse nicht, gibt Home Assistant erst nach gut 20 Sekunden auf. So lange muss die Karte nicht leer bleiben
+  const slow = window.setTimeout(() => soFar().catch(() => {}), 2500);
   try {
     const list = await askNordPool(ws, sensor, day).catch(() => [] as Price[]);
-    const next = list.length ? { list, full: true } : { list: past ? await askPast(ws, sensor, day) : [], full: false };
-    if (next.list.length) known.set((k) => ({ ...k, [day]: next }));
+    if (list.length) put(list, true);
+    else await soFar();
   } catch {
     /* beim nächsten Mal */
   } finally {
+    window.clearTimeout(slow);
     asked.delete(day);
   }
 }
 
 /** Börsenpreise von heute und – sobald sie feststehen, gegen 13 Uhr – von morgen */
 export function usePrices(): Price[] {
-  const { ws, status, ready, mapping } = useHass();
+  const { ws, status, ready, mapping, isDemo } = useHass();
   const sensor = mapping["energy.price"];
   const today = useToday(), days = known.use();
   useEffect(() => {
     if (status !== "connected" || !ready || !sensor) return;
-    const get = () => {
+    if (owner !== sensor) {
+      owner = sensor;
+      known.set(isDemo ? {} : recall(sensor));
+    }
+    const get = async () => {
       if (document.visibilityState !== "visible") return;
-      void want(ws, sensor, today, true);
-      if (Date.now() > today + 12.5 * HOUR) void want(ws, sensor, addDays(today, 1), false);
+      await Promise.all([want(ws, sensor, today, true), Date.now() > today + 12.5 * HOUR && want(ws, sensor, addDays(today, 1), false)]);
+      if (!isDemo) remember(sensor, today);
     };
-    get();
+    void get();
     const timer = window.setInterval(get, 600_000);
     document.addEventListener("visibilitychange", get);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", get);
     };
-  }, [ws, status, ready, sensor, today]);
+  }, [ws, status, ready, sensor, today, isDemo]);
   return useMemo(() => [today, addDays(today, 1)].flatMap((d) => days[d]?.list ?? []), [days, today]);
 }

@@ -3,17 +3,17 @@ import { ChevronsUpDown } from "lucide-react";
 import { nameOf, type NumberTest } from "../automation";
 import { store } from "../ha/store";
 import { addDays, type Sample } from "../history";
-import { fmtNum } from "../format";
+import { fmtNum, fmtTick, fmtUnit, isEuroPrice } from "../format";
 import { PAST_DAYS, usePast } from "../past";
 import { seriesOf, simulate } from "../simulate";
 import { niceTicks, useWidth } from "./charts";
 import { haptic, Skeleton } from "./ui";
 
 const H = 168, PAD = { l: 36, r: 34, t: 14, b: 22 };
-const STEPS = [0.1, 0.5, 1, 5, 10, 50, 100, 500, 1000, 5000];
+const STEPS = [0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 50, 100, 500, 1000, 5000];
 /** Feinste Stufe, die beim Ziehen noch zu treffen ist und zur Einheit passt */
-export const stepFor = (span: number, unit: string) => STEPS.find((s) => s >= Math.max(span / 70, unit === "°C" ? 0.5 : unit === "%" ? 1 : unit === "W" ? 10 : 0)) ?? 5000;
-const snap = (v: number, step: number) => Number((Math.round(v / step) * step).toFixed(1));
+export const stepFor = (span: number, unit: string) => STEPS.find((s) => s >= Math.max(span / 70, unit === "°C" ? 0.5 : unit === "%" ? 1 : unit === "W" ? 10 : isEuroPrice(unit) ? 0.005 : 0.1)) ?? 5000;
+const snap = (v: number, step: number) => Number((Math.round(v / step) * step).toFixed(3));
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
 /** Viele Messpunkte auf Pixel verdichten; Höchst- und Tiefstwert bleiben, denn auf die kommt es bei einer Schwelle an */
@@ -68,9 +68,9 @@ export function Threshold({ x, min, unit, onChange }: { x: NumberTest; /** Dauer
     if (!data) return undefined;
     if (grab.current) return { lo: grab.current.lo, hi: grab.current.hi };
     const a = Math.min(data.lo, set ? value : data.lo), b = Math.max(data.hi, set ? value : data.hi);
-    const pad = Math.max((b - a) * 0.12, 1);
+    const pad = Math.max((b - a) * 0.12, isEuroPrice(unit) ? 0.01 : 1);
     return { lo: a - pad, hi: b + pad };
-  }, [data, value, set]);
+  }, [data, value, set, unit]);
 
   const iw = Math.max(1, w - PAD.l - PAD.r), ih = H - PAD.t - PAD.b;
   const px = (t: number) => PAD.l + ((t - from) / (to - from)) * iw;
@@ -98,7 +98,7 @@ export function Threshold({ x, min, unit, onChange }: { x: NumberTest; /** Dauer
   }, [list, box, w, from, to]);
 
   const step = data ? stepFor(data.hi - data.lo, unit) : 1;
-  const text = (v: number) => `${fmtNum(v, Number.isInteger(v) ? 0 : 1)}${unit ? ` ${unit}` : ""}`;
+  const text = (v: number) => fmtUnit(v, unit);
   const shots = useMemo(() => (past && set && min !== undefined ? simulate({ triggers: [{ ...x, more: undefined, value, min }], conditions: [] }, past, from, to) : []), [past, set, min, x, value, from, to]);
   const share = useMemo(() => {
     if (!list || !set || min !== undefined) return undefined;
@@ -153,7 +153,7 @@ export function Threshold({ x, min, unit, onChange }: { x: NumberTest; /** Dauer
         {!box || !w ? <Skeleton h={H} /> : (
           <svg width={w} height={H} aria-hidden="true">
             {niceTicks(box.lo, box.hi, 3).filter((v) => v > box.lo && v < box.hi).map((v) => (
-              <g key={v}><line className="grid-line" x1={PAD.l} x2={w - PAD.r} y1={py(v)} y2={py(v)} /><text className="axis" x={PAD.l - 6} y={py(v) + 4} textAnchor="end">{fmtNum(v, v % 1 ? 1 : 0)}</text></g>
+              <g key={v}><line className="grid-line" x1={PAD.l} x2={w - PAD.r} y1={py(v)} y2={py(v)} /><text className="axis" x={PAD.l - 6} y={py(v) + 4} textAnchor="end">{fmtTick(v)}</text></g>
             ))}
             {days.map((t, i) => <text key={t} className="axis" x={(px(t) + px(Math.min(to, addDays(t, 1)))) / 2} y={H - 5} textAnchor="middle">{i === PAST_DAYS - 1 ? (px(to) - px(t) > 34 ? "heute" : "") : new Date(t).toLocaleDateString("de-DE", { weekday: "short" })}</text>)}
             {set && <rect className="threshold-zone" x={PAD.l} width={iw} y={x.op === "above" ? PAD.t : y} height={Math.max(0, x.op === "above" ? y - PAD.t : PAD.t + ih - y)} />}
@@ -171,7 +171,7 @@ export function Threshold({ x, min, unit, onChange }: { x: NumberTest; /** Dauer
         {box && set && (
           <span
             className={`threshold-grip ${drag !== undefined ? "active" : ""}`} style={{ top: y }} role="slider" tabIndex={0} aria-label="Schwelle" aria-orientation="vertical"
-            aria-valuemin={Math.round(box.lo)} aria-valuemax={Math.round(box.hi)} aria-valuenow={value} aria-valuetext={text(value)}
+            aria-valuemin={snap(box.lo, step)} aria-valuemax={snap(box.hi, step)} aria-valuenow={value} aria-valuetext={text(value)}
             onPointerDown={(e) => {
               if (e.button > 0) return;
               grab.current = { id: e.pointerId, lo: box.lo, hi: box.hi };

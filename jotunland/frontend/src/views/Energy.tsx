@@ -16,7 +16,8 @@ export function Energy() {
   const h = headline(useEnergy());
   const [tariff, setTariff] = useState(false);
   const openTariff = () => setTariff(true);
-  const price = useHasPrice(), battery = <Guard name="Batterie"><BatteryCard /></Guard>;
+  const price = useHasPrice() && <Guard name="Strompreis"><PriceCard onTariff={openTariff} /></Guard>;
+  const battery = <Guard name="Batterie"><BatteryCard /></Guard>;
   return (
     <div className="view">
       <header className="view-head">
@@ -29,7 +30,7 @@ export function Energy() {
         <div className="energy-top">
           <div>
             <Guard name="Energiefluss"><Card title="Jetzt" icon={Zap} tone="sun"><EnergyFlow /></Card></Guard>
-            {price ? <Guard name="Strompreis"><PriceCard onTariff={openTariff} /></Guard> : battery}
+            {price || battery}
           </div>
           <div>
             <Guard name="Der Verlauf"><EnergyHistory onTariff={openTariff} /></Guard>
@@ -37,7 +38,10 @@ export function Energy() {
           </div>
         </div>
       ) : (
-        <Empty icon={Zap}>Die PV-Anlage ist noch nicht verbunden – <a href="#/einrichtung/anleitungen/envoy">so geht’s</a>.</Empty>
+        <>
+          <Empty icon={Zap}>Die PV-Anlage ist noch nicht verbunden – <a href="#/einrichtung/anleitungen/envoy">so geht’s</a>.</Empty>
+          {price}
+        </>
       )}
       <div className="cards two">
         <Guard name="Wallbox"><WallboxCard /></Guard>

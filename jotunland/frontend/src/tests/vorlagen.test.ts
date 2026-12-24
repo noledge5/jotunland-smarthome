@@ -159,6 +159,8 @@ describe("Schwelle", () => {
   });
   it("rastet in Stufen ein, die zur Einheit passen", () => {
     expect([stepFor(4, "°C"), stepFor(30, "%"), stepFor(300, "W"), stepFor(9000, "W"), stepFor(1, "bar")]).toEqual([0.5, 1, 10, 500, 0.1]);
+    // Börsenpreis: 0,02 bis 0,20 EUR – mit Zehnteln wäre da nichts einzustellen
+    expect(stepFor(0.18, "EUR/kWh")).toBe(0.005);
   });
 });
 

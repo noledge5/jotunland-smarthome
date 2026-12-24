@@ -3,7 +3,7 @@ import type { HassEntity } from "home-assistant-js-websocket";
 import type { Bucket } from "../energy";
 import { resolveMapping, EMPTY_CONFIG } from "../config";
 import { buildInfos } from "../discovery";
-import { cents, fmtCent, fmtEuro } from "../format";
+import { cents, fmtCent, fmtEuro, fmtTick, fmtUnit } from "../format";
 import { cheapest, costGroups, costsOf, levelOf, meanPrice, parseTariffs, priceOf, sumCosts, surchargeOf, tariffAt, totals, type Price, type Tariff } from "../price";
 
 const H = 3_600_000;
@@ -170,5 +170,11 @@ describe("Preissensor", () => {
     expect(cents(e("a", "a", "EUR/MWh", "84.3"))).toBeCloseTo(8.43);
     expect(cents(e("a", "a", "EUR/kWh", "unavailable"))).toBeUndefined();
     expect([fmtEuro(2.984), fmtEuro(-0.004), fmtEuro(1234.5), fmtEuro(undefined), fmtCent(24.06)]).toEqual(["2,98 €", "0,00 €", "1.235 €", "–", "24,1 ct"]);
+  });
+  it("zeigt Preise in Euro genau genug, alles andere wie bisher", () => {
+    expect([fmtUnit(0.1163, "EUR/kWh"), fmtUnit(11.63, "ct/kWh"), fmtUnit(21.46, "°C"), fmtUnit(5, "%"), fmtUnit(3)]).toEqual(["0,116 EUR/kWh", "11,6 ct/kWh", "21,5 °C", "5 %", "3"]);
+  });
+  it("beschriftet Achsen so genau wie nötig", () => {
+    expect([0, 20, 2.5, 0.25, 0.1 + 0.2, 0.025].map(fmtTick)).toEqual(["0", "20", "2,5", "0,25", "0,3", "0,025"]);
   });
 });

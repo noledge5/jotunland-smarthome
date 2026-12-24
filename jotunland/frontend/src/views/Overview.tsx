@@ -13,8 +13,9 @@ import { StatusLine, useConfirm, useMinute, WAIT } from "../components/feedback"
 import { batteryState, useAcThorStatus, useWallbox } from "../components/systems";
 import { openEntity, openRoom, openSystem } from "../components/sheets";
 import { useEnergy } from "../energy";
+import { livePrice, useTariffs } from "../price";
 import { useMedia } from "../media";
-import { fmtNum, fmtPower, fmtState, fmtTargetShort, fmtTemp, name, num, QUIET_W, unavailable } from "../format";
+import { cents, fmtCent, fmtNum, fmtPower, fmtState, fmtTargetShort, fmtTemp, name, num, QUIET_W, unavailable } from "../format";
 import type { RoomConfig } from "../config";
 
 const REGELUNGEN: [string, string][] = [["Jotunland AC THOR", "Warmwasser"], ["Jotunland Heizung", "Heizung"], ["Jotunland Wallbox", "Wallbox"]];
@@ -113,12 +114,13 @@ function Metrics() {
   const mode = useEntity("wallbox.mode");
   const wb = useWallbox();
   const thor = useAcThorStatus();
+  const price = livePrice(useTariffs().tariffs, cents(useEntity("energy.price")));
   const battery = mapping["energy.battery_soc"] || mapping["energy.battery_power"];
   return (
     <div className="metrics">
       {n.pv !== undefined && <Metric icon={Sun} tone="sun" label="Solar" value={fmtPower(n.pv)} on={n.pv >= QUIET_W} sub={today && !unavailable(today) ? `heute ${fmtState(today)}` : undefined} onClick={() => openEntity(mapping["energy.pv_power"]!)} />}
       {battery && <Metric icon={BatteryMedium} tone="battery" label="Batterie" value={n.batterySoc === undefined ? fmtPower(Math.abs(n.battery ?? 0)) : `${fmtNum(n.batterySoc, 0)} %`} level={n.batterySoc} on={Math.abs(n.battery ?? 0) >= QUIET_W} sub={Math.abs(n.battery ?? 0) < QUIET_W ? batteryState(n.battery) : `${batteryState(n.battery)} ${fmtPower(Math.abs(n.battery!))}`} onClick={() => openSystem("battery")} />}
-      {n.grid !== undefined && <Metric icon={UtilityPole} tone="grid" label="Netz" value={fmtPower(Math.abs(n.grid))} on={Math.abs(n.grid) >= QUIET_W} sub={Math.abs(n.grid) < QUIET_W ? "ausgeglichen" : n.grid > 0 ? "Bezug" : "Einspeisung"} href="#/energie" />}
+      {n.grid !== undefined && <Metric icon={UtilityPole} tone="grid" label="Netz" value={fmtPower(Math.abs(n.grid))} on={Math.abs(n.grid) >= QUIET_W} sub={Math.abs(n.grid) < QUIET_W ? "ausgeglichen" : n.grid < 0 ? "Einspeisung" : price === undefined ? "Bezug" : `Bezug zu ${fmtCent(price)}`} href="#/energie" />}
       {n.house !== undefined && <Metric icon={Home} tone="house" label="Haus" value={fmtPower(n.house)} on={n.house >= QUIET_W} sub="Verbrauch" href="#/energie" />}
       {temp && <Metric icon={Droplets} tone="water" label="Warmwasser" value={fmtTemp(num(temp))} on={thor.on} sub={thor.on ? `heizt ${fmtPower(n.acthor)}` : thor.text} onClick={() => openSystem("acthor")} />}
       {(wb.present || mode) && <Metric icon={Car} tone="car" label="Wallbox" value={wb.charging ? fmtPower(wb.w) : wb.present ? wb.text.charAt(0).toUpperCase() + wb.text.slice(1) : "–"} on={wb.charging} sub={wb.present ? (mode && !unavailable(mode) ? mode.state : undefined) : "nicht verbunden"} onClick={() => openSystem("wallbox")} />}

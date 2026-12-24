@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { HassEntities } from "home-assistant-js-websocket";
 import type { Mapping } from "./config";
 import { useHass } from "./ha/HassContext";
-import { useStates } from "./ha/store";
-import { fmtPower, num, QUIET_W, watts } from "./format";
+import { store, useStates } from "./ha/store";
+import { centFactor, fmtPower, num, QUIET_W, watts } from "./format";
 import { addDays } from "./history";
 
 /* ------------------------------------------------------------------ Jetzt ---- */
@@ -126,6 +126,10 @@ export interface Bucket {
   battery?: number;
   soc?: number;
   consumption?: number;
+  /** davon Warmwasser (AC THOR) */
+  thor?: number;
+  /** Börsenpreis, ct/kWh ohne Mehrwertsteuer */
+  price?: number;
 }
 
 export interface EnergySums {
@@ -161,7 +165,7 @@ export function byDay(buckets: Bucket[], from: number, to: number): { day: numbe
 }
 
 type StatRow = { start: number; end: number; mean?: number | null };
-type Slot = "pv" | "grid" | "battery" | "soc" | "consumption";
+type Slot = "pv" | "grid" | "battery" | "soc" | "consumption" | "thor" | "price";
 
 export function mergeStats(rows: Partial<Record<Slot, StatRow[]>>): Bucket[] {
   const map = new Map<number, Bucket>();
@@ -193,6 +197,18 @@ export function rangeOf(range: Range, offset: number, today: number): { from: nu
   return { from: new Date(d.getFullYear(), d.getMonth() + offset, 1).getTime(), to: new Date(d.getFullYear(), d.getMonth() + offset + 1, 1).getTime() };
 }
 
+/** Ein Zeitraum aus der Statistik */
+export interface EnergyHistory {
+  from: number;
+  to: number;
+  range: Range;
+  buckets: Bucket[];
+  /** die Tage davor: Was in der Batterie steckt, hat vielleicht gestern Geld gekostet */
+  lead: Bucket[];
+}
+const LEAD_DAYS = 2;
+const SLOTS: [Slot, string][] = [["pv", "energy.pv_power"], ["grid", "energy.grid"], ["battery", "energy.battery_power"], ["soc", "energy.battery_soc"], ["consumption", "energy.consumption"], ["thor", "acthor.power"], ["price", "energy.price"]];
+
 /**
  * Energieverlauf aus der Statistik von Home Assistant (5-Minuten- bzw. Stundenmittel).
  * Das ist viel schneller als der Rohverlauf und reicht beliebig weit zurück.
@@ -200,36 +216,43 @@ export function rangeOf(range: Range, offset: number, today: number): { from: nu
 export function useEnergyHistory(range: Range, offset: number, today: number) {
   const { ws, mapping, status, ready } = useHass();
   const { from, to } = rangeOf(range, offset, today);
-  const key = [mapping["energy.pv_power"], mapping["energy.grid"], mapping["energy.battery_power"], mapping["energy.battery_soc"], mapping["energy.consumption"]].join();
-  const [data, setData] = useState<{ from: number; to: number; range: Range; buckets: Bucket[] }>();
+  const key = SLOTS.map(([, slot]) => mapping[slot]).join();
+  const [data, setData] = useState<EnergyHistory>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const request = useRef(0);
 
   const load = useCallback(async () => {
-    const [pv, grid, battery, soc, consumption] = key.split(",");
-    if (status !== "connected" || !ready || !pv) return;
+    const ids = key.split(",");
+    const slots = SLOTS.map(([slot], i) => [slot, ids[i]] as const).filter(([, id]) => id);
+    if (status !== "connected" || !ready || !slots.some(([slot]) => slot === "pv")) return;
     const req = ++request.current;
     setLoading(true);
-    const slots: [Slot, string][] = ([["pv", pv], ["grid", grid], ["battery", battery], ["soc", soc], ["consumption", consumption]] as [Slot, string][]).filter(([, id]) => id);
-    const fetchPeriod = async (period: "5minute" | "hour") => {
+    const fetchPeriod = async (period: "5minute" | "hour", a: number, b: number) => {
       const res = await ws<Record<string, StatRow[]>>({
         type: "recorder/statistics_during_period",
-        start_time: new Date(from).toISOString(),
-        end_time: new Date(Math.min(to, Date.now())).toISOString(),
+        start_time: new Date(a).toISOString(),
+        end_time: new Date(Math.min(b, Date.now())).toISOString(),
         statistic_ids: slots.map(([, id]) => id),
         period,
         types: ["mean"],
         units: { power: "W" },
       });
-      return mergeStats(Object.fromEntries(slots.map(([slot, id]) => [slot, res[id] ?? []])));
+      return mergeStats(Object.fromEntries(slots.map(([slot, id]) => {
+        const rows = res[id] ?? [], factor = slot === "price" ? centFactor(store.known[id]) : 1;
+        return [slot, factor === 1 ? rows : rows.map((r) => ({ ...r, mean: r.mean == null ? r.mean : r.mean * factor }))];
+      })));
     };
     try {
-      let buckets = await fetchPeriod(range === "tag" ? "5minute" : "hour");
-      // 5-Minuten-Werte hebt HA nur begrenzt auf → ältere Tage aus Stundenwerten
-      if (!buckets.length && range === "tag") buckets = await fetchPeriod("hour");
+      let [buckets, lead] = await Promise.all([
+        fetchPeriod(range === "tag" ? "5minute" : "hour", from, to),
+        slots.some(([slot]) => slot === "battery") ? fetchPeriod("hour", addDays(from, -LEAD_DAYS), from) : [],
+      ]);
+      // 5-Minuten-Werte hebt HA nur begrenzt auf → was davor fehlt, kommt aus Stundenwerten
+      const first = buckets.find((b) => b.pv !== undefined || b.grid !== undefined)?.start ?? to;
+      if (range === "tag" && first - from >= 3_600_000) buckets = [...(await fetchPeriod("hour", from, first)).filter((b) => b.end <= first), ...buckets.filter((b) => b.start >= first)];
       if (req !== request.current) return;
-      setData({ from, to, range, buckets });
+      setData({ from, to, range, buckets, lead });
       setError(undefined);
     } catch (err) {
       if (req === request.current) setError((err as { message?: string })?.message ?? "Statistik nicht lesbar");

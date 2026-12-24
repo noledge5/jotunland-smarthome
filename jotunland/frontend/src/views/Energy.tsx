@@ -1,14 +1,23 @@
+import { useState } from "react";
 import { Zap } from "lucide-react";
 import { useHass } from "../ha/HassContext";
 import { headline, useEnergy } from "../energy";
 import { Card, Empty, Guard } from "../components/ui";
 import { EnergyFlow } from "../components/EnergyFlow";
 import { EnergyHistory } from "../components/EnergyHistory";
+import { part } from "../components/part";
+import { PriceCard, useHasPrice } from "../components/Price";
 import { AcThorCard, BatteryCard, WallboxCard } from "../components/systems";
+
+const TariffSheet = part(() => import("../components/TariffSheet").then((m) => m.TariffSheet));
 
 export function Energy() {
   const { mapping } = useHass();
   const h = headline(useEnergy());
+  const [tariff, setTariff] = useState(false);
+  const openTariff = () => setTariff(true);
+  const price = useHasPrice() && <Guard name="Strompreis"><PriceCard onTariff={openTariff} /></Guard>;
+  const battery = <Guard name="Batterie"><BatteryCard /></Guard>;
   return (
     <div className="view">
       <header className="view-head">
@@ -19,19 +28,26 @@ export function Energy() {
       </header>
       {mapping["energy.pv_power"] || mapping["energy.grid"] ? (
         <div className="energy-top">
-          <div className="energy-side">
+          <div>
             <Guard name="Energiefluss"><Card title="Jetzt" icon={Zap} tone="sun"><EnergyFlow /></Card></Guard>
-            <Guard name="Batterie"><BatteryCard /></Guard>
+            {price || battery}
           </div>
-          <Guard name="Der Verlauf"><EnergyHistory /></Guard>
+          <div>
+            <Guard name="Der Verlauf"><EnergyHistory onTariff={openTariff} /></Guard>
+            {price && battery}
+          </div>
         </div>
       ) : (
-        <Empty icon={Zap}>Die PV-Anlage ist noch nicht verbunden – <a href="#/einrichtung/anleitungen/envoy">so geht’s</a>.</Empty>
+        <>
+          <Empty icon={Zap}>Die PV-Anlage ist noch nicht verbunden – <a href="#/einrichtung/anleitungen/envoy">so geht’s</a>.</Empty>
+          {price}
+        </>
       )}
       <div className="cards two">
         <Guard name="Wallbox"><WallboxCard /></Guard>
         <Guard name="Warmwasser"><AcThorCard /></Guard>
       </div>
+      {tariff && <TariffSheet onClose={() => setTariff(false)} />}
     </div>
   );
 }

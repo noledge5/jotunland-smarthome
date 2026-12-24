@@ -3,7 +3,7 @@ import { Rewind } from "lucide-react";
 import { complete, describeCond, describeTrigger, entitiesOf, nameOf, unitOf, type Model } from "../automation";
 import { store } from "../ha/store";
 import { addDays, fmtClock, fmtDay } from "../history";
-import { fmtNum } from "../format";
+import { fmtUnit } from "../format";
 import { PAST_DAYS, usePast } from "../past";
 import { neededSeries, seriesOf, simulate, type Past, type Shot } from "../simulate";
 import { useMinute } from "./feedback";
@@ -22,7 +22,7 @@ function why(m: Model, past: Past): string | undefined {
   if (!v.length) return `${who} hatte keinen Messwert.`;
   const end = v.reduce((a, b) => (t.op === "above" ? Math.max(a, b) : Math.min(a, b)));
   const over = t.op === "above" ? end > t.value : end < t.value;
-  const text = `${fmtNum(end, Number.isInteger(end) ? 0 : 1)} ${unitOf(store.states, id)}`.trim();
+  const text = fmtUnit(end, unitOf(store.states, id));
   return over ? (t.min ? "Der Wert kam darüber hinaus, aber nie lange genug." : `${who} lag die ganze Zeit ${t.op === "above" ? "darüber" : "darunter"}.`) : `${who} kam ${t.op === "above" ? "höchstens auf" : "nicht unter"} ${text}.`;
 }
 

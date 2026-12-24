@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BatteryMedium, Car, Droplets, Flame, Pencil, Thermometer } from "lucide-react";
 import { useEntity, useHass } from "../ha/HassContext";
 import { store, useEntityById } from "../ha/store";
-import { fmtNum, fmtPower, fmtState, fmtTemp, isNumeric, name, relTime, unavailable } from "../format";
+import { fmtNum, fmtPower, fmtState, fmtTemp, fmtTick, isEuroPrice, isNumeric, name, relTime, unavailable } from "../format";
 import { useSamples } from "../history";
 import { Empty, Guard, Segments, Sheet, Skeleton } from "./ui";
 import { DevicePanel, EntityTile, iconFor, LightsOff, ThermostatPanel } from "./controls";
@@ -87,8 +87,8 @@ export function EntityHistory({ id }: { id: string }) {
           height={170}
           zero={unit === "W" || unit === "kW"}
           unit={kw ? "kW" : unit}
-          format={(v) => (kw ? fmtPower(v) : `${fmtNum(v, Math.abs(v) < 100 ? 1 : 0)} ${unit}`)}
-          tick={(v) => ((n) => fmtNum(n, Number.isInteger(n) ? 0 : Math.abs(n) < 1 ? 2 : 1))(kw ? v / 1000 : v)}
+          format={(v) => (kw ? fmtPower(v) : `${fmtNum(v, isEuroPrice(unit) ? 3 : Math.abs(v) < 100 ? 1 : 0)} ${unit}`)}
+          tick={(v) => fmtTick(kw ? v / 1000 : v)}
           xTicks={clockTicks(from, until, 4)}
         />
       ) : (
@@ -150,7 +150,7 @@ function ClimateHistory({ id }: { id: string }) {
       ) : (
         <>
           <Legend line items={data.series} />
-          <TimeChart label="Raumtemperatur der letzten 24 Stunden" series={data.series} from={data.from} to={data.to} height={170} format={(v) => fmtTemp(v)} tick={(v) => `${fmtNum(v, Number.isInteger(v) ? 0 : 1)}°`} xTicks={clockTicks(data.from, data.to, 4)} />
+          <TimeChart label="Raumtemperatur der letzten 24 Stunden" series={data.series} from={data.from} to={data.to} height={170} format={(v) => fmtTemp(v)} tick={(v) => `${fmtTick(v)}°`} xTicks={clockTicks(data.from, data.to, 4)} />
         </>
       )}
     </section>

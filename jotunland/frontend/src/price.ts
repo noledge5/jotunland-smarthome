@@ -1,0 +1,308 @@
+import { useEffect, useMemo } from "react";
+import { flows, type Bucket } from "./energy";
+import { centFactor } from "./format";
+import { useHass } from "./ha/HassContext";
+import { createStore, onReset, store } from "./ha/store";
+import { addDays, useToday } from "./history";
+import { dayKey } from "./roomPlan";
+import { createUserData } from "./userData";
+
+/* ------------------------------------------------------------------------- *
+ * Was der Strom kostet: Tarif, Preis zu jeder Zeit, bezahlt und gespart.
+ * Preise in ct/kWh mit Mehrwertsteuer – nur der Börsenpreis kommt ohne.
+ * ------------------------------------------------------------------------- */
+
+const HOUR = 3_600_000;
+/** Die Börse handelt ohne Mehrwertsteuer, auf der Rechnung steht sie mit drauf */
+export const VAT = 1.19;
+
+/* ------------------------------------------------------------------ Tarif ---- */
+
+export interface Tariff {
+  /** erster Tag (JJJJ-MM-TT), leer = schon immer */
+  ab: string;
+  /** boerse: Börsenpreis + Mehrwertsteuer + Aufschlag, fest: immer derselbe Preis */
+  art: "boerse" | "fest";
+  /** Aufschlag bzw. fester Preis */
+  ct: number;
+  /** Vergütung für eingespeisten Strom */
+  einspeisung?: number;
+}
+
+/** Gespeicherte Tarife, der älteste zuerst und „schon immer“. Zwei für denselben Tag: der letzte gilt */
+export function parseTariffs(x: unknown): Tariff[] {
+  if (!Array.isArray(x)) return [];
+  const list = (x as Partial<Record<keyof Tariff, unknown>>[]).flatMap((t): Tariff[] => {
+    const { ab, art, ct, einspeisung } = t ?? {};
+    if ((art !== "boerse" && art !== "fest") || typeof ct !== "number" || !Number.isFinite(ct)) return [];
+    return [{ ab: typeof ab === "string" && /^\d{4}-\d\d-\d\d$/.test(ab) ? ab : "", art, ct, ...(typeof einspeisung === "number" && einspeisung > 0 ? { einspeisung } : {}) }];
+  });
+  return list
+    .sort((a, b) => a.ab.localeCompare(b.ab))
+    .filter((t, i) => list[i + 1]?.ab !== t.ab)
+    .map((t, i) => (i ? t : { ...t, ab: "" }));
+}
+
+/** Beginn des Tages JJJJ-MM-TT hier vor Ort */
+export const dayOf = (key: string) => (key ? new Date(`${key}T00:00:00`).getTime() : -Infinity);
+
+export function tariffAt(list: Tariff[], t: number): Tariff | undefined {
+  let hit = list[0];
+  for (const x of list) if (dayOf(x.ab) <= t) hit = x;
+  return hit;
+}
+
+/** Was eine kWh wirklich kostet. Ohne Börsenpreis weiß das nur ein fester Tarif */
+export const priceOf = (t: Tariff | undefined, spot?: number): number | undefined =>
+  !t ? undefined : t.art === "fest" ? t.ct : spot === undefined ? undefined : spot * VAT + t.ct;
+/** Was die kWh jetzt kostet, wenn sich der Preis über den Tag ändert. Ein fester Preis ist keine Nachricht */
+export function livePrice(tariffs: Tariff[], spot?: number): number | undefined {
+  const t = tariffAt(tariffs, Date.now());
+  return t?.art === "boerse" ? priceOf(t, spot) : undefined;
+}
+/** Der Aufschlag, wenn bei diesem Börsenpreis die kWh insgesamt `total` kostet */
+export const surchargeOf = (total: number, spot: number) => Math.round((total - spot * VAT) * 100) / 100;
+
+const useList = createUserData<Tariff[]>({ key: "jotunland_stromtarif", local: "jotunland.stromtarif", parse: parseTariffs, what: "Stromtarif" });
+export function useTariffs() {
+  const { value: tariffs, loaded, change } = useList();
+  return { tariffs, loaded, change };
+}
+
+/* ----------------------------------------------------------------- Kosten ---- */
+
+/** Alle Beträge in Euro */
+export interface Cost {
+  start: number;
+  end: number;
+  /** ct/kWh; fehlt, wenn es für diese Zeit keinen Preis gibt */
+  price?: number;
+  /** für Strom aus dem Netz, auch für den, der in die Batterie geht */
+  paid: number;
+  /** hat die Sonne direkt im Haus gespart */
+  sun: number;
+  /** hat die Batterie gespart – abzüglich dessen, was ihre Ladung gekostet hat */
+  battery: number;
+  /** Vergütung */
+  earned: number;
+  /** aus dem Netz, kWh */
+  kwh: number;
+  /** eingespeist, kWh */
+  fed: number;
+  /** bezahlter Strom, der danach noch in der Batterie steckt */
+  stored: number;
+}
+
+/** So lange gilt der letzte bekannte Börsenpreis weiter, wenn einer fehlt (Home Assistant startet neu) */
+const CARRY = 3 * HOUR;
+
+/**
+ * Rechnet jeden Abschnitt mit seinem eigenen Preis. Gespart ist, was Sonne und Batterie ins Haus geliefert haben.
+ * Netzstrom in der Batterie zählt erst beim Entladen, sonst stünde morgens nach dem günstigen Laden ein Verlust da.
+ * Warmwasser vom AC THOR spart keinen Strom: Ohne Überschuss heizt der Kessel.
+ */
+export function costsOf(buckets: Bucket[], tariffs: Tariff[]): Cost[] {
+  const starts = tariffs.map((t) => dayOf(t.ab));
+  let stored = 0, soc: number | undefined, spot: { ct: number; until: number } | undefined, k = 0;
+  return buckets.map((b) => {
+    while (k + 1 < tariffs.length && starts[k + 1] <= b.start) k++;
+    const t = tariffs[k];
+    if (b.price !== undefined) spot = { ct: b.price, until: b.end + CARRY };
+    const price = priceOf(t, spot && b.start < spot.until ? spot.ct : undefined);
+    const kwh = (w: number) => (Math.max(0, w) * (b.end - b.start)) / 3.6e9;
+    const euro = (w: number) => (kwh(w) * (price ?? 0)) / 100;
+    const f = flows({ ...b, consumption: Math.max(0, (b.consumption ?? 0) - Math.max(0, b.thor ?? 0)) });
+    // Anteil des Inhalts, der die Batterie seit dem letzten Abschnitt verlassen hat. Meldet sie nie einen Ladestand: alles
+    const left = soc === undefined ? (b.soc === undefined ? 1 : 0) : soc && b.soc !== undefined ? Math.max(0, 1 - b.soc / soc) : 0;
+    const out = stored * left;
+    soc = b.soc ?? soc;
+    stored += euro(f.gridBattery) - out;
+    return {
+      start: b.start, end: b.end, price, stored,
+      paid: euro(b.grid ?? 0), sun: euro(f.pvHouse), battery: euro(f.batteryHouse) - out,
+      earned: (kwh(-(b.grid ?? 0)) * (t?.einspeisung ?? 0)) / 100,
+      kwh: price === undefined ? 0 : kwh(b.grid ?? 0), fed: kwh(-(b.grid ?? 0)),
+    };
+  });
+}
+
+export interface CostSums {
+  paid: number;
+  sun: number;
+  battery: number;
+  /** Sonne und Batterie zusammen */
+  saved: number;
+  earned: number;
+  kwh: number;
+  fed: number;
+  /** bezahlter Durchschnittspreis, ct/kWh */
+  avg?: number;
+  /** Durchschnittspreis der Zeit, egal ob Strom floss */
+  mean?: number;
+  /** Stunden ohne Preis */
+  missing: number;
+}
+
+export function sumCosts(list: Cost[]): CostSums {
+  const s = { paid: 0, sun: 0, battery: 0, earned: 0, kwh: 0, fed: 0 };
+  let ct = 0, time = 0, missing = 0;
+  for (const c of list) {
+    for (const key of Object.keys(s) as (keyof typeof s)[]) s[key] += c[key];
+    const d = c.end - c.start;
+    if (c.price === undefined) missing += d;
+    else (ct += c.price * d), (time += d);
+  }
+  return { ...s, saved: s.sun + s.battery, avg: s.kwh > 0.05 ? (s.paid / s.kwh) * 100 : undefined, mean: time ? ct / time : undefined, missing: missing / HOUR };
+}
+
+/** Kosten je Stunde oder je Kalendertag */
+export function costGroups(list: Cost[], from: number, to: number, step: "stunde" | "tag"): { start: number; sums: CostSums }[] {
+  const out: { start: number; sums: CostSums }[] = [];
+  for (let t = from; t < to; ) {
+    const end = step === "tag" ? addDays(t, 1) : t + HOUR;
+    out.push({ start: t, sums: sumCosts(list.filter((c) => c.start >= t && c.start < end)) });
+    t = end;
+  }
+  return out;
+}
+
+/* ------------------------------------------------- Preise von heute und morgen ---- */
+
+/** Preis in einem Zeitabschnitt, ct/kWh */
+export interface Price {
+  start: number;
+  end: number;
+  ct: number;
+}
+
+/** Börsenpreise → was die kWh wirklich kostet. Ohne Tarif bleibt es beim Börsenpreis */
+export const totals = (list: Price[], tariffs: Tariff[]): Price[] =>
+  tariffs.length ? list.map((p) => ({ ...p, ct: priceOf(tariffAt(tariffs, p.start), p.ct)! })) : list;
+
+/** Durchschnitt von a bis b; undefined, wenn für einen Teil kein Preis bekannt ist */
+export function meanPrice(list: Price[], a: number, b: number): number | undefined {
+  let ct = 0, time = 0;
+  for (const p of list) {
+    const d = Math.min(b, p.end) - Math.max(a, p.start);
+    if (d > 0) (ct += p.ct * d), (time += d);
+  }
+  return b > a && time >= (b - a) * 0.999 ? ct / time : undefined;
+}
+
+/** Wann `hours` Stunden am Stück am wenigsten kosten: Anfang frühestens `after`, vor `before` */
+export function cheapest(list: Price[], hours: number, after: number, before = Infinity): Price | undefined {
+  let best: Price | undefined;
+  for (const start of [after, ...list.map((p) => p.start).filter((t) => t > after && t < before)]) {
+    const ct = meanPrice(list, start, start + hours * HOUR);
+    // Zehntelcent sind keine Wartezeit wert: dann lieber früher
+    if (ct !== undefined && (!best || ct < best.ct - 0.1)) best = { start, end: start + hours * HOUR, ct };
+  }
+  return best;
+}
+
+export type Level = "günstig" | "normal" | "teuer";
+/** Wie der Preis zum Rest des Tages steht. Schwankt er kaum, ist jede Zeit gleich gut */
+export function levelOf(list: Price[], ct: number): Level | undefined {
+  const all = list.reduce((a, p) => a + p.end - p.start, 0), cts = list.map((p) => p.ct);
+  if (!all || Math.max(...cts) - Math.min(...cts) < 2) return undefined;
+  const below = list.reduce((a, p) => a + (p.ct < ct - 0.05 ? p.end - p.start : 0), 0) / all;
+  return below <= 0.25 ? "günstig" : below >= 0.75 ? "teuer" : "normal";
+}
+
+type Ws = <T>(msg: Record<string, unknown>) => Promise<T>;
+type Rows = { start: string; end: string; price: number }[];
+
+/** Alle Preise eines Tages von der Integration „Nord Pool“; leer, solange die Börse sie noch nicht veröffentlicht hat */
+async function askNordPool(ws: Ws, sensor: string, day: number): Promise<Price[]> {
+  const [entry] = await ws<{ entry_id: string }[]>({ type: "config_entries/get", domain: "nordpool" });
+  if (!entry) throw new Error("Nord Pool ist nicht eingerichtet");
+  const { response } = await ws<{ response: Record<string, Rows> }>({
+    type: "call_service", domain: "nordpool", service: "get_prices_for_date", return_response: true,
+    service_data: { config_entry: entry.entry_id, date: dayKey(new Date(day)) },
+  });
+  // Mehrere Gebiete eingerichtet: das des zugeordneten Sensors (sensor.nord_pool_ger_…)
+  const rows = (Object.entries(response).find(([area]) => sensor.includes(`_${area.toLowerCase()}_`)) ?? Object.entries(response)[0])?.[1] ?? [];
+  // Euro je MWh → ct je kWh
+  return rows.map((r) => ({ start: Date.parse(r.start), end: Date.parse(r.end), ct: r.price / 10 })).sort((a, b) => a.start - b.start);
+}
+
+/** Ohne Vorschau: wenigstens, was der Sensor heute schon gemeldet hat */
+async function askPast(ws: Ws, sensor: string, day: number): Promise<Price[]> {
+  const res = await ws<Record<string, { start: number; end: number; mean?: number | null }[]>>({
+    type: "recorder/statistics_during_period", start_time: new Date(day).toISOString(), end_time: new Date().toISOString(), statistic_ids: [sensor], period: "5minute", types: ["mean"],
+  });
+  const factor = centFactor(store.known[sensor]);
+  return (res[sensor] ?? []).flatMap((r) => (r.mean == null ? [] : [{ start: r.start, end: r.end, ct: r.mean * factor }]));
+}
+
+/** Je Tag, was bekannt ist. full: der ganze Tag steht fest */
+type Days = Record<number, { list: Price[]; full: boolean }>;
+const known = createStore<Days>({});
+/** Sensor, zu dem `known` gehört */
+let owner: string | undefined;
+const asked = new Set<number>();
+onReset.add(() => (known.set({}), asked.clear(), (owner = undefined)));
+
+/* Veröffentlichte Preise ändern sich nicht mehr: Der Browser merkt sie sich, dann stehen sie beim Öffnen sofort da */
+const CACHE = "jotunland.preise";
+function recall(sensor: string): Days {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE) ?? "null") as { sensor: string; days: Days } | null;
+    return (c?.sensor === sensor && c.days) || {};
+  } catch {
+    return {};
+  }
+}
+function remember(sensor: string, today: number) {
+  try {
+    localStorage.setItem(CACHE, JSON.stringify({ sensor, days: Object.fromEntries(Object.entries(known.get()).filter(([day, d]) => d.full && Number(day) >= today)) }));
+  } catch {
+    /* dann eben jedes Mal fragen */
+  }
+}
+
+async function want(ws: Ws, sensor: string, day: number, past: boolean) {
+  if (known.get()[day]?.full || asked.has(day)) return;
+  asked.add(day);
+  const put = (list: Price[], full: boolean) => known.set((k) => (!list.length || k[day]?.full ? k : { ...k, [day]: { list, full } }));
+  const soFar = async () => past && put(await askPast(ws, sensor, day), false);
+  // Antwortet die Börse nicht, gibt Home Assistant erst nach gut 20 Sekunden auf. So lange muss die Karte nicht leer bleiben
+  const slow = window.setTimeout(() => soFar().catch(() => {}), 2500);
+  try {
+    const list = await askNordPool(ws, sensor, day).catch(() => [] as Price[]);
+    if (list.length) put(list, true);
+    else await soFar();
+  } catch {
+    /* beim nächsten Mal */
+  } finally {
+    window.clearTimeout(slow);
+    asked.delete(day);
+  }
+}
+
+/** Börsenpreise von heute und – sobald sie feststehen, gegen 13 Uhr – von morgen */
+export function usePrices(): Price[] {
+  const { ws, status, ready, mapping, isDemo } = useHass();
+  const sensor = mapping["energy.price"];
+  const today = useToday(), days = known.use();
+  useEffect(() => {
+    if (status !== "connected" || !ready || !sensor) return;
+    if (owner !== sensor) {
+      owner = sensor;
+      known.set(isDemo ? {} : recall(sensor));
+    }
+    const get = async () => {
+      if (document.visibilityState !== "visible") return;
+      await Promise.all([want(ws, sensor, today, true), Date.now() > today + 12.5 * HOUR && want(ws, sensor, addDays(today, 1), false)]);
+      if (!isDemo) remember(sensor, today);
+    };
+    void get();
+    const timer = window.setInterval(get, 600_000);
+    document.addEventListener("visibilitychange", get);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", get);
+    };
+  }, [ws, status, ready, sensor, today, isDemo]);
+  return useMemo(() => [today, addDays(today, 1)].flatMap((d) => days[d]?.list ?? []), [days, today]);
+}

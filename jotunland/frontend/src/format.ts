@@ -27,6 +27,17 @@ export function watts(e?: HassEntity): number | undefined {
   return u === "kW" ? v * 1000 : u === "MW" ? v * 1e6 : v;
 }
 
+/** Faktor auf ct/kWh: Börsenpreise kommen je nach Integration in EUR/kWh, ct/kWh oder EUR/MWh */
+export function centFactor(e?: HassEntity): number {
+  const u = String(e?.attributes.unit_of_measurement ?? "");
+  return /^c/i.test(u) ? 1 : /MWh$/.test(u) ? 0.1 : 100;
+}
+/** Preis in ct/kWh */
+export function cents(e?: HassEntity): number | undefined {
+  const v = num(e);
+  return v === undefined ? undefined : v * centFactor(e);
+}
+
 /** unter dieser Leistung gilt ein Weg als ruhig (Messrauschen) */
 export const QUIET_W = 50;
 
@@ -40,6 +51,14 @@ export function fmtNum(v: number | undefined, digits = 1): string {
   return v === undefined ? "–" : nf(digits).format(v);
 }
 
+/** Beschriftung einer Achse: so viele Nachkommastellen, wie der Strich hat */
+export const fmtTick = (v: number) => fmtNum(v, (String(Number(v.toFixed(6))).split(".")[1] ?? "").length);
+
+/** Preis in Euro je kWh: Da zählt der Zehntelcent */
+export const isEuroPrice = (unit: unknown) => /^(EUR|€)\/kWh$/.test(String(unit));
+/** Messwert mit Einheit: ganze Zahlen glatt, sonst eine Nachkommastelle */
+export const fmtUnit = (v: number, unit?: unknown) => `${fmtNum(v, Number.isInteger(v) ? 0 : isEuroPrice(unit) ? 3 : 1)}${unit ? ` ${unit}` : ""}`;
+
 /** Zahl und Einheit bleiben in einer Zeile: „72 %“, „10 min“ */
 export const nb = (text: string) => text.replace(/(\d) (?=[^\s\d–·])/g, "$1\u00a0");
 
@@ -47,6 +66,9 @@ export const nb = (text: string) => text.replace(/(\d) (?=[^\s\d–·])/g, "$1\u
 export const quoted = (text: string) => `„${text.replace(/„/g, "‚").replace(/“/g, "‘")}“`;
 
 export const fmtKwh = (v: number | undefined): string => (v === undefined ? "–" : `${nf(Math.abs(v) >= 100 ? 0 : 1).format(v)} kWh`);
+
+export const fmtEuro = (v: number | undefined): string => (v === undefined ? "–" : `${nf(Math.abs(v) >= 1000 ? 0 : 2).format(v)} €`);
+export const fmtCent = (v: number | undefined): string => (v === undefined ? "–" : `${nf(1).format(v)} ct`);
 
 export function fmtTemp(v: number | undefined): string {
   return v === undefined ? "–" : `${nf(1).format(v)} °C`;
@@ -68,11 +90,7 @@ const STATE_DE: Record<string, string> = {
 
 export function fmtState(e?: HassEntity): string {
   if (!e) return "–";
-  if (isNumeric(e)) {
-    const v = Number(e.state);
-    const unit = e.attributes.unit_of_measurement ? ` ${e.attributes.unit_of_measurement}` : "";
-    return `${nf(Number.isInteger(v) ? 0 : 1).format(v)}${unit}`;
-  }
+  if (isNumeric(e)) return fmtUnit(Number(e.state), e.attributes.unit_of_measurement);
   if (e.entity_id.startsWith("binary_sensor.") && !unavailable(e)) {
     const dc = e.attributes.device_class;
     if (dc === "window" || dc === "door" || dc === "opening") return e.state === "on" ? "Offen" : "Geschlossen";

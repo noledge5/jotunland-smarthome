@@ -112,6 +112,9 @@ export const SLOTS: Record<string, SlotRule> = {
   "energy.battery_power": { group: "Batterie", label: "Batterieleistung (+ Entladen / − Laden)", domains: ["sensor"], units: POWER, vendor: BATTERY_VENDOR, need: [BATTERY], bonus: [/leistung|power|entlad|discharg/], prefer: /battery power|batterieleistung|batterie leistung|gesamt|total/, exclude: /kapazit|capacity|energie|energy|reserve|temperatur|ladestand|level|\bsoc\b|scheinleistung|apparent|phone|ipad|handy/ },
   "energy.battery_soc": { group: "Batterie", label: "Batterie-Ladestand", domains: ["sensor"], units: ["%"], vendor: BATTERY_VENDOR, vendorRequired: true, need: [/batter|akku|speicher|storage|\bsoc\b|ladestand/], prefer: /envoy|gesamt|total|system/, exclude: /reserve|temperatur|phone|ipad|handy|thermostat|0x[0-9a-f]|leistung|power/ },
 
+  // Nord Pool legt daneben den vorherigen, nächsten, niedrigsten und höchsten Preis an
+  "energy.price": { group: "Strompreis", label: "Börsenpreis aktuell", domains: ["sensor"], units: ["EUR/kWh", "€/kWh", "ct/kWh", "Cent/kWh", "EUR/MWh", "€/MWh"], need: [/preis|price|nord ?pool|epex|boerse/], prefer: /aktuell|current/, bonus: [/nord ?pool|epex|boerse|spot/], exclude: /niedrigst|hoechst|vorherig|naechst|lowest|highest|\b(last|next|min|max|minimum|maximum)\b|durchschnitt|average|einspeis|export|verguetung/ },
+
   "wallbox.status": { group: "Wallbox", label: "Status", domains: ["sensor"], vendor: WALLBOX, vendorRequired: true, need: [/status|state|zustand|car/], numeric: false, exclude: /error|fehler/ },
   // go-e (API v2) liefert Leistung je Phase und gesamt – "nrg_11" bzw. "gesamt/total" ist die richtige
   "wallbox.power": { group: "Wallbox", label: "Ladeleistung", domains: ["sensor"], units: POWER, vendor: WALLBOX, vendorRequired: true, bonus: [/power|leistung|nrg|charging|laden/, /\bnrg 11\b|gesamt|total/], exclude: /\b(max|limit|l[123]|n|phase)\b|reactive|offered|blind|angeboten/ },

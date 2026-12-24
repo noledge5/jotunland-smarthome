@@ -1,5 +1,5 @@
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
-import { fmtNum, fmtState, name, quoted } from "./format";
+import { fmtNum, fmtState, fmtUnit, name, quoted } from "./format";
 import { deviceNames } from "./ha/store";
 import { longOf, oppositeOf, PRESS_KEYS, pressKey, pressLabel, releaseOf, shortOf, wayOf, type Press } from "./buttons";
 import { buildDim, isDimmable, PACE, readDim, same, STAIR } from "./dim";
@@ -179,7 +179,6 @@ export function minutes(m: number): string {
   if (m < 120) return `${fmtNum(m, sec % 60 ? 1 : 0)} min`;
   return `${Math.floor(m / 60)} Std. ${Math.round(m % 60)} min`;
 }
-const valueText = (v: number, unit?: unknown) => `${fmtNum(v, Number.isInteger(v) ? 0 : 1)}${unit ? ` ${unit}` : ""}`;
 export const nameOf = (s: HassEntities, id: string) => (id === SURPLUS ? "PV-Überschuss" : name(s[id], id));
 export const unitOf = (s: HassEntities, id: string): string => (id.startsWith("climate.") ? "°C" : String(s[id]?.attributes.unit_of_measurement ?? ""));
 
@@ -206,7 +205,7 @@ function describeTest(x: Test, s: HassEntities, last = false): string {
   if (x.k === "state") return `${namesOf(s, x, many ? "und" : "oder")} ${verb(stateWords(s[x.entity], x.entity)[x.to]?.[1] ?? `ist „${x.to}“`, many, last)}`;
   const there = presence(x);
   if (there !== undefined) return last ? (there ? "jemand da ist" : "niemand mehr da ist") : there ? "Jemand ist da" : "Niemand ist da";
-  return `${namesOf(s, x, "und")} ${x.op === "above" ? "über" : "unter"} ${valueText(x.value, unitOf(s, x.entity))}${last ? (many ? " liegen" : " liegt") : ""}`;
+  return `${namesOf(s, x, "und")} ${x.op === "above" ? "über" : "unter"} ${fmtUnit(x.value, unitOf(s, x.entity))}${last ? (many ? " liegen" : " liegt") : ""}`;
 }
 
 export function describeTrigger(t: Trigger, s: HassEntities, brief?: boolean): string {
@@ -231,7 +230,7 @@ export function describeTrigger(t: Trigger, s: HassEntities, brief?: boolean): s
     }
     case "number": {
       const there = presence(t);
-      const what = there !== undefined ? (there ? "Der Erste kommt nach Hause" : t.min ? "Niemand ist mehr da" : "Der Letzte geht") : `${namesOf(s, t, "oder", brief)} ${t.op === "above" ? "über" : "unter"} ${valueText(t.value, unitOf(s, t.entity))}`;
+      const what = there !== undefined ? (there ? "Der Erste kommt nach Hause" : t.min ? "Niemand ist mehr da" : "Der Letzte geht") : `${namesOf(s, t, "oder", brief)} ${t.op === "above" ? "über" : "unter"} ${fmtUnit(t.value, unitOf(s, t.entity))}`;
       return `${what}${t.min ? ` – seit ${minutes(t.min)}` : ""}`;
     }
   }
@@ -276,12 +275,12 @@ export function describeAction(a: Action, s: HassEntities, brief?: boolean): str
     case "dim": {
       const who = namesOf(s, a, "und", brief);
       if (a.hold) return `${who} ${brief && a.dir === "both" ? "dimmen" : WAY_DE[a.dir]}${brief ? "" : ", bis du loslässt"}`;
-      return `${who} ${a.dir === "both" ? "eine Stufe weiter" : `eine Stufe ${WAY_DE[a.dir]}`}${brief ? "" : ` (${valueText(a.step, "%")})`}`;
+      return `${who} ${a.dir === "both" ? "eine Stufe weiter" : `eine Stufe ${WAY_DE[a.dir]}`}${brief ? "" : ` (${fmtUnit(a.step, "%")})`}`;
     }
     case "do": {
       const sv = serviceOf(a);
       const f = sv?.field;
-      const value = !f || a.value === undefined ? "" : typeof a.value === "string" ? `„${a.value}“` : valueText(a.value, f.unit ?? unitOf(s, a.entity));
+      const value = !f || a.value === undefined ? "" : typeof a.value === "string" ? `„${a.value}“` : fmtUnit(a.value, f.unit ?? unitOf(s, a.entity));
       const extra = [f?.optional ? value : "", a.kelvin ? kelvinText(a.kelvin) : ""].filter(Boolean).join(", ");
       return `${namesOf(s, a, "und", brief)} ${f && !f.optional ? `auf ${value}` : `${sv?.verb ?? a.service}${extra ? ` (${extra})` : ""}`}`;
     }
@@ -386,7 +385,7 @@ const fromTemplate = (text: string) =>
 const named = (text: string, s: HassEntities) => text.replace(HOLDER, (h) => (HOLDERS[h] ? h : `[${nameOf(s, h.slice(1, -1))}]`));
 /** Messwert jetzt; bei Thermostaten die Raumtemperatur */
 export const readingNow = (s: HassEntities, id: string): string =>
-  id.startsWith("climate.") && s[id]?.attributes.current_temperature != null ? valueText(Number(s[id].attributes.current_temperature), "°C") : fmtState(s[id]);
+  id.startsWith("climate.") && s[id]?.attributes.current_temperature != null ? fmtUnit(Number(s[id].attributes.current_temperature), "°C") : fmtState(s[id]);
 /** So käme die Meldung jetzt an */
 export function previewText(text: string, m: Pick<Model, "triggers">, s: HassEntities): string {
   const id = m.triggers.map((t) => entitiesOf(t)[0]).find(Boolean);

@@ -71,6 +71,26 @@ const GUIDES: Guide[] = [
     ],
   },
   {
+    id: "strompreis",
+    title: "Börsenpreis und Stromkosten",
+    sub: "Nord Pool · dynamischer Tarif",
+    steps: [
+      <>Home Assistant → <b>Einstellungen → Geräte & Dienste → Integration hinzufügen → Nord Pool</b>. Region <b>Germany</b>, Währung <b>EUR</b>. Eine Anmeldung braucht es nicht.</>,
+      <>In Jotunland steht danach unter <b>Energie</b> die Karte „Börsenpreis“ mit dem ganzen Tag, ab etwa 13 Uhr auch mit morgen.</>,
+      <>Dort <b>Stromtarif eintragen</b>: entweder den Aufschlag aus dem Vertrag oder den Gesamtpreis, den die App deines Anbieters gerade zeigt. Das andere rechnet Jotunland aus.</>,
+      <>Unter <b>Energie → Verlauf → Kosten</b> steht dann, was der Strom gekostet hat und was Sonne und Batterie gespart haben.</>,
+    ],
+    tips: [
+      <>Zum Aufschlag gehören Netzentgelt, Abgaben und der Anbieter, zusammen und mit Mehrwertsteuer. Der Grundpreis zählt nicht mit.</>,
+      <>Das Netzentgelt ändert sich meist zum 1. Januar. Dann im selben Blatt <b>Neuer Preis ab …</b> wählen, sonst rechnet Jotunland auch die Zeit davor mit dem neuen Preis.</>,
+      <>Die Kosten reichen so weit zurück, wie Home Assistant den Börsenpreis schon aufzeichnet.</>,
+      <>Mit einem festen Preis geht es ohne Nord Pool: <b>Energie → Verlauf → Kosten → Stromtarif eintragen → Fester Preis</b>.</>,
+    ],
+    links: [
+      ["Nord Pool (home-assistant.io)", "https://www.home-assistant.io/integrations/nordpool/"],
+    ],
+  },
+  {
     id: "wallbox",
     title: "Wallbox eProWallbox Move per OCPP",
     sub: "Free2move eSolutions · noch nicht verbunden",

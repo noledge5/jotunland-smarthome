@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHass } from "./ha/HassContext";
 import { onReset, store } from "./ha/store";
+import { LOG_NAME } from "./automation";
 import { norm } from "./discovery";
+import { quoted } from "./format";
 
 /* ------------------------------------------------------------------------- *
  * Verlauf: Läufe (wann lief ein Gerät, wie lange, wie viel Energie) aus dem
@@ -276,7 +278,7 @@ const RE: [Category, RegExp][] = [
 const NOISE = /^(sun|weather|update|person|zone|device_tracker|event|tts|conversation|backup|sensor\.backup|binary_sensor\.remote_ui|image|camera|media_player)\b/;
 
 export function categorize(e: LogbookEntry, extra: Record<string, Category> = {}): Category {
-  if (e.name === "Jotunland Automation") return "automation";
+  if (e.name === LOG_NAME) return "automation";
   if (e.entity_id && extra[e.entity_id]) return extra[e.entity_id];
   const text = norm(`${e.entity_id ?? ""} ${e.name ?? ""} ${e.message ?? ""} ${e.context_name ?? ""} ${e.context_entity_id ?? ""}`);
   for (const [cat, re] of RE) if (re.test(text)) return cat;
@@ -298,10 +300,11 @@ export interface EventRow {
   decision: boolean;
 }
 
-/** Wer oder was hat es ausgelöst? */
+/** Wer oder was hat es ausgelöst? Die Entscheidung eines eigenen Ablaufs nennt ihren Grund schon selbst. */
 export function describeCause(e: LogbookEntry, userNames: Record<string, string>): { cause?: string; manual: boolean } {
-  if (e.context_event_type === "automation_triggered" && e.context_name) return { cause: `durch Automation „${e.context_name}“`, manual: false };
-  if (e.context_event_type === "script_started" && e.context_name) return { cause: `durch Skript „${e.context_name}“`, manual: false };
+  if (e.name === LOG_NAME) return { manual: false };
+  if (e.context_event_type === "automation_triggered" && e.context_name) return { cause: `durch Automation ${quoted(e.context_name)}`, manual: false };
+  if (e.context_event_type === "script_started" && e.context_name) return { cause: `durch Skript ${quoted(e.context_name)}`, manual: false };
   if (e.context_user_id) return { cause: `von Hand${userNames[e.context_user_id] ? ` (${userNames[e.context_user_id]})` : ""}`, manual: true };
   return { manual: false };
 }
@@ -309,6 +312,10 @@ export function describeCause(e: LogbookEntry, userNames: Record<string, string>
 /** Logbuch-Texte von Home Assistant sind englisch – die häufigen übersetzen */
 const PHRASES: [RegExp, string][] = [
   [/^triggered by /, "ausgelöst durch "],
+  [/^triggered$/, "gestartet"],
+  // Zigbee2MQTT: „mqtt topic zigbee2mqtt/Taster Flur/action“
+  [/\bmqtt topic [^/]+\/(.+)\/action$/, "Tastendruck an „$1“"],
+  [/\bmqtt topic /, "MQTT-Nachricht "],
   [/\bnumeric state of /, "Wert von "],
   [/\bstate of /, "Zustand von "],
   [/\btime pattern\b/, "Zeitraster"],
@@ -346,8 +353,16 @@ export function toRows(
   const rows: EventRow[] = [];
   const open = new Map<string, EventRow>();
   const sorted = [...entries].sort((a, b) => a.when - b.when);
+  // Eigene Abläufe nennen selbst, was sie tun und warum. „ausgelöst durch …“ wäre dasselbe noch einmal, beim Dimmen auch fürs Loslassen
+  const own = new Set(entries.flatMap((e) => (e.name === LOG_NAME && e.context_entity_id ? [e.context_entity_id] : [])));
+  const reload = new Set<string>();
   for (const e of sorted) {
-    if (e.entity_id && NOISE.test(e.entity_id)) continue;
+    if (e.entity_id && (NOISE.test(e.entity_id) || (own.has(e.entity_id) && e.message?.startsWith("triggered by ")))) continue;
+    // Beim Speichern lädt Home Assistant den Ablauf neu: kurz nicht erreichbar, dann wieder wie vorher
+    if (e.entity_id?.startsWith("automation.") && !e.message) {
+      if (e.state === "unavailable") reload.add(e.entity_id);
+      if (e.state === "unavailable" || reload.delete(e.entity_id)) continue;
+    }
     // Skripte melden "started" und zusätzlich an/aus – das an/aus ist doppelt
     if (e.entity_id?.startsWith("script.") && e.state !== undefined && !e.message) continue;
     // Automationen: der Zustand an/aus ist aktivieren/deaktivieren, das Auslösen steht in message

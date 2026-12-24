@@ -1,5 +1,6 @@
 import type { HassEntities } from "home-assistant-js-websocket";
 import { complete, entitiesOf, HOME, readingNow, type Model, type Part, type Step, type Trigger } from "./automation";
+import { brightnessOf } from "./dim";
 import { fmtState, unavailable } from "./format";
 import { addDays, fmtClock, startOfDay } from "./history";
 import { hints, holds, liveRead } from "./simulate";
@@ -22,6 +23,7 @@ function now(x: Step, s: HassEntities): string | undefined {
   if (ids.length > 1) return x.k === "state" ? `jetzt ${ids.filter((id) => s[id]?.state === x.to).length} von ${ids.length}` : undefined;
   if (unavailable(e)) return undefined;
   if (x.k === "number") return `jetzt ${readingNow(s, ids[0])}`;
+  if (x.k === "dim" && e.state === "on" && brightnessOf(e)) return `jetzt ${brightnessOf(e)} %`;
   // Szenen und Skripte haben keinen Stand, der hier etwas sagt
   return /^(scene|script|button|input_button)\./.test(ids[0]) ? undefined : `jetzt ${fmtState(e)}`;
 }

@@ -1,4 +1,4 @@
-import { Bell, CalendarDays, Clock, Gauge, Hourglass, Moon, Palmtree, Pointer, Power, Sun, Sunset, TimerReset, Users, type LucideIcon } from "lucide-react";
+import { Bell, CalendarDays, Clock, Gauge, Hourglass, Moon, Palmtree, Pointer, Power, Sun, SunDim, Sunset, TimerReset, Users, type LucideIcon } from "lucide-react";
 import { AWAY, HOME, SURPLUS, type Step } from "../automation";
 import { store } from "../ha/store";
 import { iconFor } from "./controls";
@@ -13,6 +13,7 @@ export function stepIcon(x: Step): LucideIcon {
   if (x.k === "pause") return TimerReset;
   if (x.k === "notify") return Bell;
   if (x.k === "wait" || x.k === "until") return Hourglass;
+  if (x.k === "dim") return SunDim;
   if (x.entity === SURPLUS) return Sun;
   if (x.entity === HOME) return Users;
   if (x.entity === AWAY) return Palmtree;

@@ -6,9 +6,10 @@ import { errorText, useHass } from "../ha/HassContext";
 import { openHomeAssistant } from "../ha/connection";
 import { automationAppears, automationById, NOT_LOADED, store, useStates } from "../ha/store";
 import {
-  build, complete, counterpart, describeAction, describeCond, describeTrigger, emptyModel, fillSame, newId, nextGap, parse, ready, suggestAlias, wantOf,
+  build, complete, counterpart, describeAction, describeCond, describeTrigger, emptyModel, fillSame, isHeld, newId, nextGap, parse, ready, RUN_HELD, settle, suggestAlias, wantOf,
   type Action, type Cond, type Config, type Model, type Part, type Step, type Trigger,
 } from "../automation";
+import { pressStore, refreshPresses, usePresses } from "../buttons";
 import { SENSOR_PREFIX } from "../roomSensor";
 import { draftStore, freshStore, readEdit, startDraft, writeEdit } from "../drafts";
 import { modelOf, shownRecipes } from "../recipes";
@@ -20,7 +21,7 @@ import { Runs } from "../components/Runs";
 import { Sortable } from "../components/Sortable";
 import { Fb, useConfirm, useMinute, WAIT } from "../components/feedback";
 import { ask, Card, Empty, haptic, Segments, Skeleton, Toggle, type Tone } from "../components/ui";
-import { nb, relTime } from "../format";
+import { nb, quoted, relTime } from "../format";
 
 const Back = ({ href, label }: { href: string; label: string }) => <a className="back" href={href}><ChevronLeft size={18} />{label}</a>;
 
@@ -132,7 +133,7 @@ function Flow({ m, lastRun, onEdit, onAny, onMove }: { m: Model; lastRun?: strin
 /* ------------------------------------------------ Vorhandener Ablauf: Kopf -- */
 
 /** An/aus, zuletzt gelaufen, jetzt ausführen */
-function Status({ id, children }: { id: string; children?: ReactNode }) {
+function Status({ id, m, children }: { id: string; m?: Model; children?: ReactNode }) {
   const { callService, notify } = useHass();
   const e = useStates((s) => automationById(s, id));
   const fb = useConfirm<boolean>();
@@ -140,7 +141,7 @@ function Status({ id, children }: { id: string; children?: ReactNode }) {
   if (!e) return null;
   const on = fb.sending ? !!fb.value : e.state === "on";
   const run = async () => {
-    if (!(await ask({ title: "Jetzt ausführen?", text: "Er läuft sofort, ohne „Nur wenn“ zu prüfen.", action: "Ausführen" }))) return;
+    if (!(await ask({ title: "Jetzt ausführen?", text: `Er läuft sofort, ohne „Nur wenn“ zu prüfen.${m && isHeld(m) ? ` ${RUN_HELD}` : ""}`, action: "Ausführen" }))) return;
     callService("automation", "trigger", { entity_id: e.entity_id }).then(() => notify("Ablauf gestartet", "ok"), () => undefined);
   };
   return (
@@ -156,11 +157,16 @@ function Status({ id, children }: { id: string; children?: ReactNode }) {
 
 /* ---------------------------------------------------------------- Editor -- */
 
-/** Schritt einsetzen (i < 0: anhängen) und dabei gleich alle füllen, die dasselbe Gerät suchen */
+/** Schritt einsetzen (i < 0: anhängen), alle füllen, die dasselbe Gerät suchen, und das Dimmen auf die Taste einstellen */
 function place(m: Model, part: Part, i: number, x: Step): Model {
   const list = m[part] as Step[];
   const next = { ...m, [part]: i < 0 ? [...list, x] : list.map((y, j) => (j === i ? x : y)) } as Model;
-  return fillSame(next, wantOf(list[i]), x);
+  return settle(fillSame(next, wantOf(list[i]), x), pressStore.get(), m);
+}
+/** Gegenstück oder zweite Taste – außer es gibt den Ablauf schon */
+function partner(m: Model): Model | null {
+  const back = counterpart(m, store.states, pressStore.get()), title = back && suggestAlias(back, store.states);
+  return Object.values(store.states).some((e) => e.entity_id.startsWith("automation.") && e.attributes.friendly_name === title) ? null : back;
 }
 const insert = (m: Model, part: Part, i: number, x: Step) => ({ ...m, [part]: [...m[part].slice(0, i), x, ...m[part].slice(i)] }) as Model;
 
@@ -172,7 +178,7 @@ function Editor({ initial, saved, existing, raw, lead: led }: {
   raw?: Config;
   lead?: boolean;
 }) {
-  const { automationApi, callService, notify } = useHass();
+  const { automationApi, callService, notify, ws } = useHass();
   const [m, setM] = useState(initial);
   const latest = useRef(m);
   latest.current = m;
@@ -194,6 +200,9 @@ function Editor({ initial, saved, existing, raw, lead: led }: {
     if (!existing) draftStore.set((d) => d && { ...d, lead: false }); // beim Zurückkommen nicht noch einmal führen
     return () => void (alive.current = false);
   }, [existing]);
+
+  const remotes = m.triggers.flatMap((t) => (t.k === "button" && t.device ? [t.device] : []));
+  usePresses(remotes);
 
   const before = saved ?? initial;
   const changed = !existing || JSON.stringify(m) !== JSON.stringify(before);
@@ -218,21 +227,29 @@ function Editor({ initial, saved, existing, raw, lead: led }: {
   };
   const removeStep = () => {
     const { part, i } = open!, x = m[part][i];
-    const next = { ...m, [part]: (m[part] as Step[]).filter((_, j) => j !== i) } as Model;
-    if (next.conditions.filter((c) => c.k !== "pause").length < 2) delete next.any;
+    const rest = { ...m, [part]: (m[part] as Step[]).filter((_, j) => j !== i) } as Model;
+    if (rest.conditions.filter((c) => c.k !== "pause").length < 2) delete rest.any;
+    const next = settle(rest, pressStore.get());
     update(next);
     setOpen(undefined);
-    notify("Schritt entfernt", "info", { label: "Rückgängig", run: () => alive.current && update({ ...insert(latest.current, part, Math.min(i, latest.current[part].length), x), ...(m.any ? { any: true } : {}) }) });
+    const undo = () => {
+      const now = latest.current;
+      // Seitdem nichts geändert: genau der Stand von vorher
+      update(now === next ? m : settle({ ...insert(now, part, Math.min(i, now[part].length), x), ...(m.any ? { any: true } : {}) }, pressStore.get()));
+    };
+    notify("Schritt entfernt", "info", { label: "Rückgängig", run: () => alive.current && undo() });
   };
 
   const save = async () => {
     setBusy(true);
     setErr(undefined);
-    const final = { ...m, alias };
     try {
+      // Erst beim Dimmen zählt, ob der Taster das Loslassen meldet: Vielleicht tut er es seit eben
+      if (m.actions.some((a) => a.k === "dim")) await refreshPresses(ws, remotes);
+      const now = settle(m, pressStore.get()), final = { ...now, alias: m.alias.trim() || suggestAlias(now, store.states) };
       if (existing && raw) {
-        const now = await automationApi<Config>("GET", id);
-        if (JSON.stringify(now) !== JSON.stringify(raw) && !(await ask({ title: "Inzwischen geändert", text: "Der Ablauf wurde an anderer Stelle geändert, zum Beispiel im Editor von Home Assistant. Überschreiben?", action: "Überschreiben", danger: true }))) return;
+        const there = await automationApi<Config>("GET", id);
+        if (JSON.stringify(there) !== JSON.stringify(raw) && !(await ask({ title: "Inzwischen geändert", text: "Der Ablauf wurde an anderer Stelle geändert, zum Beispiel im Editor von Home Assistant. Überschreiben?", action: "Überschreiben", danger: true }))) return;
       }
       await automationApi("POST", id, build(final, store.states));
       if (!(await automationAppears(id, 10_000))) {
@@ -240,14 +257,14 @@ function Editor({ initial, saved, existing, raw, lead: led }: {
         return;
       }
       const here = alive.current;
-      const back = existing || !here || draftStore.get()?.back ? null : counterpart(final);
+      const back = existing || !here || draftStore.get()?.back ? null : partner(final);
       if (!back) notify(existing ? "Änderung gespeichert" : "Gespeichert und aktiv", "ok");
       haptic("success");
       freshStore.set(id);
       if (existing) writeEdit(id, null);
       if (here) window.location.hash = "#/automationen";
       if (!existing) draftStore.set(null);
-      if (back && (await ask({ title: "Gespeichert und aktiv", text: `Soll es auch wieder zurückgehen? Dann bereite ich „${describeAction(back.actions[0], store.states)}“ als zweiten Ablauf vor.`, action: "Vorbereiten", cancel: "Nein, danke" }))) startDraft(back, { back: true });
+      if (back && (await ask({ title: "Gespeichert und aktiv", text: back.triggers[0].k === "button" ? `Dazu passt ${quoted(suggestAlias(back, store.states))}. Soll ich das als zweiten Ablauf vorbereiten?` : `Soll es auch wieder zurückgehen? Dann bereite ich ${quoted(describeAction(back.actions[0], store.states))} als zweiten Ablauf vor.`, action: "Vorbereiten", cancel: "Nein, danke" }))) startDraft(back, { back: true });
     } catch (e) {
       setErr(`Nicht gespeichert: ${errorText(e)}`);
     } finally {
@@ -261,7 +278,7 @@ function Editor({ initial, saved, existing, raw, lead: led }: {
       window.location.hash = "#/automationen";
       return;
     }
-    if (!(await ask({ title: "Ablauf löschen?", text: `„${alias}“ wird aus Home Assistant entfernt.`, action: "Löschen", danger: true }))) return;
+    if (!(await ask({ title: "Ablauf löschen?", text: `${quoted(alias)} wird aus Home Assistant entfernt.`, action: "Löschen", danger: true }))) return;
     setBusy(true);
     try {
       const off = automationById(store.states, existing)?.state === "off";
@@ -297,7 +314,7 @@ function Editor({ initial, saved, existing, raw, lead: led }: {
         <div className="notice"><span>Diese Änderung ist noch nicht gespeichert.</span><button type="button" className="btn small" onClick={() => update(saved)}><Undo2 size={16} /> Zurück zum gespeicherten Stand</button></div>
       )}
       <div className="flow-page">
-        {existing && <Status id={existing}><button type="button" className="btn small" onClick={() => startDraft({ ...m, alias: m.alias ? `${m.alias} (Kopie)` : "" })}><Copy size={16} /> Kopieren</button></Status>}
+        {existing && <Status id={existing} m={m}><button type="button" className="btn small" onClick={() => startDraft({ ...m, alias: m.alias ? `${m.alias} (Kopie)` : "" })}><Copy size={16} /> Kopieren</button></Status>}
         <div className="flow-main">
           <Flow
             m={m} lastRun={last} onEdit={show}
@@ -329,7 +346,6 @@ function Editor({ initial, saved, existing, raw, lead: led }: {
           part={open.part}
           value={(m[open.part] as Step[])[open.i]}
           model={m}
-          toggle={m.triggers.length > 0 && m.triggers.every((t) => t.k === "button")}
           next={(x) => lead && !!nextGap(place(m, open.part, open.i, x))}
           onClose={() => (setLead(false), setOpen(undefined))}
           onDone={done}

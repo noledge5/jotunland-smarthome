@@ -70,10 +70,10 @@ export function Duration({ label, value, options, onChange, seconds, hint }: { l
   );
 }
 
-/** Auswahl untereinander – die Texte sind für nebeneinander zu lang */
+/** Auswahl untereinander – vier kurze Texte passen zu zweit nebeneinander */
 export function Choices({ options, value, onChange, label }: { options: { value: string; label: string }[]; value: string; onChange: (v: string) => void; label: string }) {
   return (
-    <div className="choices" role="radiogroup" aria-label={label}>
+    <div className={`choices ${options.length === 4 && options.every((o) => o.label.length <= 12) ? "two" : ""}`} role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className="choice" onClick={() => (haptic(), onChange(o.value))}>
           <span>{o.label}</span>{o.value === value && <Check size={18} className="pop" />}

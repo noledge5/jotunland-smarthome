@@ -1,7 +1,8 @@
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
-import { fmtNum, fmtState, name } from "./format";
+import { fmtNum, fmtState, name, quoted } from "./format";
 import { deviceNames } from "./ha/store";
-import { PRESS_KEYS, pressLabel, type Press } from "./buttons";
+import { longOf, oppositeOf, PRESS_KEYS, pressKey, pressLabel, releaseOf, shortOf, wayOf, type Press } from "./buttons";
+import { buildDim, isDimmable, PACE, readDim, same, STAIR } from "./dim";
 
 /* ------------------------------------------------------------------------- *
  * Baukasten „Wenn → Nur wenn → Dann“. Gespeichert wird eine normale
@@ -11,6 +12,8 @@ import { PRESS_KEYS, pressLabel, type Press } from "./buttons";
  * ------------------------------------------------------------------------- */
 
 export type Op = "above" | "below";
+/** both: beim Halten im Wechsel, je Druck reihum */
+export type Way = "up" | "down" | "both";
 /** Prüfung an einem Gerät. more: gleichartige Geräte im selben Schritt; want: Art, die eine Vorlage erwartet (nur bis zur Auswahl) */
 export type StateTest = { k: "state"; entity: string; more?: string[]; /** eines genügt statt alle */ any?: boolean; to: string; want?: string[] };
 export type NumberTest = { k: "number"; entity: string; more?: string[]; op: Op; value: number; want?: string[] };
@@ -20,8 +23,8 @@ export type Trigger =
   | (StateTest & { min: number })
   | (NumberTest & { min: number })
   | { k: "time"; at: string }
-  /** Taster oder Fernbedienung; press leer = Taste noch nicht gewählt */
-  | { k: "button"; device: string; press: Press }
+  /** Taster oder Fernbedienung; press leer = Taste noch nicht gewählt. release nur beim Dimmen: so meldet er das Loslassen */
+  | { k: "button"; device: string; press: Press; release?: Press }
   /** offset in Minuten, negativ = vorher */
   | { k: "sun"; event: "sunrise" | "sunset"; offset: number };
 export type Cond =
@@ -34,6 +37,8 @@ export type Cond =
   | { k: "pause"; min: number };
 export type Action =
   | { k: "do"; entity: string; more?: string[]; service: string; value?: number | string; /** Lichtfarbe */ kelvin?: number; want?: string[] }
+  /** Licht dimmen. hold: gleitet, bis die Taste losgelassen wird (step = Prozent je Takt); sonst macht jeder Druck eine Stufe von step Prozent */
+  | { k: "dim"; entity: string; more?: string[]; dir: Way; step: number; hold?: boolean; want?: string[] }
   | { k: "notify"; title: string; message: string }
   | { k: "wait"; min: number }
   /** min: so lange muss es gelten; max: spätestens dann geht es weiter – oder mit stop nicht */
@@ -179,7 +184,7 @@ export const nameOf = (s: HassEntities, id: string) => (id === SURPLUS ? "PV-Üb
 export const unitOf = (s: HassEntities, id: string): string => (id.startsWith("climate.") ? "°C" : String(s[id]?.attributes.unit_of_measurement ?? ""));
 
 /** „Fenster Bad oder Fenster Küche“; ab vier Geräten „…, … und 2 weitere“, kurz schon ab drei „Fenster Bad +2“ */
-function namesOf(s: HassEntities, x: Step, word: "und" | "oder", brief?: boolean): string {
+export function namesOf(s: HassEntities, x: Step, word: "und" | "oder", brief?: boolean): string {
   const l = entitiesOf(x).map((id) => nameOf(s, id));
   if (brief && l.length > 2) return `${l[0]} +${l.length - 1}`;
   if (l.length > 3) l.splice(2, l.length, `${l.length - 2} weitere`);
@@ -252,6 +257,7 @@ export function describeCond(c: Cond, s: HassEntities): string {
   }
 }
 
+const WAY_DE: Record<Way, string> = { up: "heller", down: "dunkler", both: "heller oder dunkler" };
 const kelvinText = (k: number) => (k < 3300 ? "warmweiß" : k < 5300 ? "neutralweiß" : "tageslichtweiß");
 
 export function describeAction(a: Action, s: HassEntities, brief?: boolean): string {
@@ -266,7 +272,12 @@ export function describeAction(a: Action, s: HassEntities, brief?: boolean): str
       return `Warten, bis ${text}${a.min ? ` – seit ${minutes(a.min)}` : ""}`;
     }
     case "notify":
-      return `Meldung: „${named(a.message, s)}“`;
+      return `Meldung: ${quoted(named(a.message, s))}`;
+    case "dim": {
+      const who = namesOf(s, a, "und", brief);
+      if (a.hold) return `${who} ${brief && a.dir === "both" ? "dimmen" : WAY_DE[a.dir]}${brief ? "" : ", bis du loslässt"}`;
+      return `${who} ${a.dir === "both" ? "eine Stufe weiter" : `eine Stufe ${WAY_DE[a.dir]}`}${brief ? "" : ` (${valueText(a.step, "%")})`}`;
+    }
     case "do": {
       const sv = serviceOf(a);
       const f = sv?.field;
@@ -305,6 +316,7 @@ export function missing(x: Step): string {
     case "notify": return x.message.trim() ? "" : "Text der Meldung eingeben";
     case "wait": case "pause": return x.min > 0 ? "" : "Dauer eingeben";
     case "until": return missing(x.test) || (x.max > 0 ? "" : "Dauer eingeben");
+    case "dim": return !x.entity ? pickText(x, "Licht") : x.dir && x.step > 0 ? "" : "Richtung wählen";
     case "do": {
       if (!x.entity) return pickText(x, "Gerät");
       const f = serviceOf(x)?.field;
@@ -429,50 +441,105 @@ function waitTemplate(x: Test, min: number): string {
   return `{{ ${entitiesOf(x).map(one).join(" and ")} }}`;
 }
 
-const buildAction = (a: Action, melden: boolean): Config => {
+const buildAction = (a: Action, melden: boolean): Config[] => {
   switch (a.k) {
-    case "wait": return { delay: hms(a.min) };
-    case "until": return { wait_template: waitTemplate(a.test, a.min), timeout: hms(a.max), continue_on_timeout: !a.stop };
+    case "wait": return [{ delay: hms(a.min) }];
+    case "until": return [{ wait_template: waitTemplate(a.test, a.min), timeout: hms(a.max), continue_on_timeout: !a.stop }];
+    case "dim": return buildDim(a);
     case "notify": {
       const title = toTemplate(a.title || "Jotunland"), text = toTemplate(a.message);
-      return melden ? { action: MELDEN, data: { titel: title, nachricht: text } } : { action: "persistent_notification.create", data: { title, message: text } };
+      return [melden ? { action: MELDEN, data: { titel: title, nachricht: text } } : { action: "persistent_notification.create", data: { title, message: text } }];
     }
     case "do": {
       const sv = serviceOf(a);
       const data = { ...(sv?.fixed ?? (sv?.field && a.value !== undefined ? { [sv.field.key]: a.value } : {})), ...(a.kelvin && a.service === "turn_on" ? { color_temp_kelvin: a.kelvin } : {}) };
-      return { action: `${domainOf(a.entity)}.${a.service}`, target: { entity_id: target(a) }, ...(Object.keys(data).length ? { data } : {}) };
+      return [{ action: `${domainOf(a.entity)}.${a.service}`, target: { entity_id: target(a) }, ...(Object.keys(data).length ? { data } : {}) }];
     }
   }
 };
 
+/* Dimmen, solange die Taste gehalten wird: Halten und Loslassen sind zwei Auslöser mit eigener id. */
+const HOLD = "halten", LET = "loslassen";
+type Button = Extract<Trigger, { k: "button" }>;
+/** Stufenlos geht nur, wenn jeder Auslöser ein Halten ist, dessen Loslassen der Taster auch meldet */
+const allHeld = (l: Trigger[]): l is Required<Button>[] => l.length > 0 && l.every((t) => t.k === "button" && !!t.release);
+/** Von Hand gestartet fehlt das Loslassen */
+export const RUN_HELD = "Ohne Taste dimmt er weiter, bis das Licht ganz hell oder ganz dunkel ist.";
+/** Läuft dieser Ablauf nur, solange jemand eine Taste hält? */
+export const isHeld = (m: Pick<Model, "triggers" | "actions">) => m.actions.some((a) => a.k === "dim") && allHeld(m.triggers);
+
+/** Loslassen bricht nur ab. Von Hand gestartet gibt es keins: dann läuft die Lampe bis ans Ende. */
+const NOT_LET = { condition: "not", conditions: [{ condition: "trigger", id: LET }] };
+/** Loslassen zählt nur, während gedimmt wird, Halten nur davor: Manche Taster (Hue) melden es jede Sekunde neu */
+const HELD_GUARD = { condition: "template", value_template: `{{ (trigger.id == '${LET}') == (this.attributes.current | int(0) > 0) }}` };
+const heldTriggers = (l: Required<Button>[]): Config[] => {
+  const all = l.flatMap((t) => [{ trigger: "device", id: HOLD, device_id: t.device, ...t.press }, { trigger: "device", id: LET, device_id: t.device, ...t.release }]);
+  // „Heller“ und „Dunkler“ teilen sich oft ein Loslassen
+  return all.filter((x, i) => !all.slice(0, i).some((y) => same(x, y)));
+};
+/** Bedingungen gelten fürs Halten; das Loslassen muss immer durchkommen */
+const heldConds = (conds: Config[]): Config[] => [HELD_GUARD, ...(conds.length ? [{ condition: "or", conditions: [{ condition: "trigger", id: LET }, { condition: "and", conditions: conds }] }] : [])];
+
 /** Entscheidung fürs Logbuch: was passiert und warum. Geschweifte Klammern hielte HA für eine Vorlage. */
 const logText = (m: Model, s: HassEntities) => {
-  const what = m.actions.filter((a) => !isWait(a)).map((a) => (a.k === "notify" ? "Meldung" : describeAction(a, s))).join(", ");
+  const what = m.actions.filter((a) => !isWait(a)).map((a) => (a.k === "notify" ? "Meldung" : describeAction(a, s, a.k === "dim"))).join(", ");
   const why = m.triggers.map((t) => describeTrigger(t, s)).join(" oder ");
   // Der vorgeschlagene Name sagt schon dasselbe – nur eigene Namen voranstellen
   const own = m.alias && m.alias !== suggestAlias(m, s) ? `${m.alias}: ` : "";
   return `${own}${what} – ${why}`.replace(/[{}]/g, "");
 };
 
+/** Mit Wartezeit: neuer Anlass beginnt von vorn (Licht bleibt an, solange sich etwas bewegt). Beim Dimmen in Stufen zählt jeder Druck, auch schnelle. */
+const usualMode = (l: Action[]) => (l.some(isWait) ? "restart" : l.some((a) => a.k === "dim") ? "queued" : "single");
+
 export function build(m: Model, s: HassEntities): Config {
-  const first = m.actions.find((a) => a.k === "do");
+  const first = m.actions.find((a) => a.k === "do" || a.k === "dim"), held = isHeld(m);
+  const steps = m.actions.flatMap((a) => buildAction(a.k === "dim" ? { ...a, hold: held } : a, !!s[MELDEN]));
+  // Die Entscheidung zuerst: nach „warten“ käme sie zu spät. Nur wenn es beim Dimmen gar nichts zu tun gibt, steht auch nichts im Logbuch
+  const lead = held && m.actions[0].k === "dim" ? 2 : 0;
   return {
     alias: m.alias,
     description: m.description ?? "",
-    triggers: m.triggers.map(buildTrigger),
-    conditions: buildConds(m),
+    triggers: held ? heldTriggers(m.triggers as Required<Button>[]) : m.triggers.map(buildTrigger),
+    conditions: held ? heldConds(buildConds(m)) : buildConds(m),
     actions: [
-      // zuerst die Entscheidung: nach „warten“ käme sie zu spät
+      ...(held ? [NOT_LET] : []),
+      ...steps.slice(0, lead),
       { action: "logbook.log", data: { name: LOG_NAME, message: logText(m, s), ...(first ? { entity_id: entitiesOf(first)[0] } : {}) } },
-      ...m.actions.map((a) => buildAction(a, !!s[MELDEN])),
+      ...steps.slice(lead),
     ],
-    // Mit Wartezeit: neuer Anlass beginnt von vorn (Licht bleibt an, solange sich etwas bewegt)
-    mode: m.mode ?? (m.actions.some(isWait) ? "restart" : "single"),
+    mode: held ? "restart" : m.mode ?? usualMode(m.actions),
   };
 }
 
-/** Nur die Aktionen, für „Ausprobieren“ – ohne Auslöser, deshalb Platzhalter schon ausgefüllt */
-export const buildTry = (a: Action, m: Model, s: HassEntities): Config => buildAction(a.k === "notify" ? { ...a, title: previewText(a.title, m, s), message: previewText(a.message, m, s) } : a, !!s[MELDEN]);
+/** Nur die Aktion, für „Ausprobieren“ – ohne Auslöser, deshalb Platzhalter schon ausgefüllt */
+export const buildTry = (a: Action, m: Model, s: HassEntities): Config => buildAction(a.k === "notify" ? { ...a, title: previewText(a.title, m, s), message: previewText(a.message, m, s) } : a, !!s[MELDEN])[0];
+
+/**
+ * Dimmen richtet sich nach den Tasten: Kennt der Taster zum Halten auch das Loslassen, geht es stufenlos, sonst macht
+ * jeder Druck eine Stufe. Nach jeder Änderung an einem Schritt aufrufen. known: alle Tasten je Gerät; before: Stand
+ * davor – ist die Taste neu, gibt sie die Richtung vor: „Heller“ macht heller.
+ */
+export function settle(m: Model, known: Record<string, Press[]> = {}, before?: Model): Model {
+  if (!m.actions.some((a) => a.k === "dim")) return { ...m, triggers: m.triggers.map(noRelease) };
+  const triggers = m.triggers.map((t): Trigger => {
+    if (t.k !== "button" || !t.press.type) return noRelease(t);
+    const release = releaseOf(t.press, [...(t.release ? [t.release] : []), ...(known[t.device] ?? [])]);
+    return { ...(noRelease(t) as Button), ...(release ? { release } : {}) };
+  });
+  const hold = allHeld(triggers), [t] = triggers, old = before?.triggers[0];
+  const way = before && triggers.length === 1 && t.k === "button" && !(old?.k === "button" && pressKey(old.press) === pressKey(t.press)) ? wayOf(t.press) : undefined;
+  return {
+    ...m,
+    triggers: hold ? triggers : triggers.map(noRelease),
+    actions: m.actions.map((a) => {
+      if (a.k !== "dim") return a;
+      const { hold: was, ...rest } = a;
+      return { ...rest, dir: way ?? a.dir, step: !!was === hold ? a.step : hold ? PACE : STAIR, ...(hold ? { hold } : {}) };
+    }),
+  };
+}
+const noRelease = (t: Trigger): Trigger => (t.k === "button" ? { k: t.k, device: t.device, press: t.press } : t);
 
 /* ------------------------------------------------- HA-Automation → Modell -- */
 
@@ -640,10 +707,45 @@ function parseAction(o: unknown): Action {
   return { ...base, value: f.options ? toText(v) : toNumber(v) };
 }
 
+/** Dimmen sind mehrere Schritte in Home Assistant, alles andere ist einer */
+function parseActions(all: unknown[], held: boolean): Action[] {
+  const rest = held ? (same(all[0], NOT_LET) ? all.slice(1) : fail()) : [...all], out: Action[] = [];
+  while (rest.length) {
+    const dim = isObj(rest[0]) && "variables" in rest[0] ? readDim(rest, held) ?? fail() : null;
+    out.push(dim ? dim.a : parseAction(rest[0]));
+    rest.splice(0, dim?.used ?? 1);
+  }
+  return !held || out.some((a) => a.k === "dim") ? out : fail();
+}
+
+/** Dimmt dieser gespeicherte Ablauf, solange jemand eine Taste hält? */
+export const isHeldConfig = (c: Config) => list(c.triggers ?? c.trigger).some((t) => isObj(t) && t.id === HOLD);
+/** Bedingungen aus heldConds() wieder herausholen */
+function innerConds(c: Config): unknown[] {
+  const [guard, or, ...more] = list(c.conditions ?? c.condition);
+  const [let_, and, ...rest] = or === undefined ? [] : list(only(or, ["condition", "conditions"]).conditions);
+  const inner = or === undefined ? [] : list(only(and, ["condition", "conditions"]).conditions);
+  return !more.length && !rest.length && let_ !== null && same([guard, ...(or === undefined ? [] : [or])], heldConds(inner as Config[])) ? inner : fail();
+}
+/** Auslöser aus heldTriggers(): zu jedem Halten das Loslassen, das als nächstes kommt – oder schon da war, weil zwei Tasten es teilen */
+function parseHeld(all: unknown[]): Trigger[] {
+  const items = all.map((o) => {
+    const { id, ...rest } = isObj(o) ? o : fail();
+    const [t] = parseTrigger(rest);
+    return t.k === "button" && (id === HOLD || id === LET) ? { id, t } : fail();
+  });
+  const out = items.flatMap((x, i) => {
+    if (x.id !== HOLD) return [];
+    const next = items[i + 1], lets = items.filter((l) => l.id === LET && l.t.device === x.t.device).map((l) => l.t.press);
+    return [{ ...x.t, release: next?.id === LET ? next.t.press : releaseOf(x.t.press, lets) ?? lets[0] ?? fail() }];
+  });
+  return same(heldTriggers(out), all) ? out : fail();
+}
+
 /** Bedingung, an der ein Lauf scheiterte – last_step aus dem Protokoll heißt z. B. „condition/1/entity_id/0“ */
 export function describeStop(c: Config, step: string, s: HassEntities): string {
-  const i = /^condition\/(\d+)/.exec(step)?.[1];
-  const cond = i && list(c.conditions ?? c.condition)[Number(i)];
+  const held = isHeldConfig(c), i = (held ? /^condition\/1\/conditions\/1\/conditions\/(\d+)/ : /^condition\/(\d+)/).exec(step)?.[1];
+  const cond = i && (held ? innerConds(c) : list(c.conditions ?? c.condition))[Number(i)];
   if (!cond) return "";
   try {
     const m = parseConds([cond]);
@@ -658,15 +760,17 @@ export function parse(c: Config): Model | null {
   try {
     const known = ["id", "alias", "description", "triggers", "trigger", "conditions", "condition", "actions", "action", "mode"];
     if (Object.keys(c).some((k) => !known.includes(k))) return null;
-    const actions = list(c.actions ?? c.action).filter((a) => !(isObj(a) && a.action === "logbook.log" && isObj(a.data) && a.data.name === LOG_NAME)).map(parseAction);
-    const auto = actions.some(isWait) ? "restart" : "single";
+    const held = isHeldConfig(c), triggers = list(c.triggers ?? c.trigger);
+    const actions = parseActions(list(c.actions ?? c.action).filter((a) => !(isObj(a) && a.action === "logbook.log" && isObj(a.data) && a.data.name === LOG_NAME)), held);
+    const auto = held ? "restart" : usualMode(actions);
     const mode = c.mode === undefined ? "single" : toText(c.mode);
+    if (held && mode !== auto) return null; // ohne Neustart hörte das Loslassen nicht auf
     return {
       alias: toText(c.alias ?? ""),
       ...(c.description ? { description: toText(c.description) } : {}),
       ...(mode !== auto ? { mode } : {}),
-      triggers: list(c.triggers ?? c.trigger).flatMap(parseTrigger),
-      ...parseConds(list(c.conditions ?? c.condition)),
+      triggers: held ? parseHeld(triggers) : triggers.flatMap(parseTrigger),
+      ...parseConds(held ? innerConds(c) : list(c.conditions ?? c.condition)),
       actions,
     };
   } catch (e) {
@@ -679,13 +783,31 @@ export function parse(c: Config): Model | null {
 
 const FLIP: Record<string, string> = { on: "off", off: "on", open: "closed", closed: "open", home: "not_home", not_home: "home", turn_on: "turn_off", turn_off: "turn_on", open_cover: "close_cover", close_cover: "open_cover" };
 
+const FLIPS = ["light", "switch", "input_boolean", "fan", "cover"];
+const flipped = (a: Action): Action | null =>
+  a.k === "dim" ? (a.dir === "both" ? null : { ...a, dir: a.dir === "up" ? "down" : "up" })
+  : a.k === "do" && FLIP[a.service] && FLIPS.includes(domainOf(a.entity)) ? { k: "do", entity: a.entity, ...(a.more ? { more: a.more } : {}), service: FLIP[a.service] } : null;
+
+/** Was zu einer Taste noch passt: „Heller“ → „Dunkler“, „Ein“ → „Aus“, und auf derselben Taste lange halten ↔ kurz drücken */
+function partner(t: Button, a: Action, s: HassEntities, all: Press[]): Model | null {
+  if (a.k !== "do" && a.k !== "dim") return null;
+  const lamps = { entity: a.entity, ...(a.more ? { more: a.more } : {}) };
+  const pair = (press: Press | undefined, action: Action | null, release?: Press): Model | null =>
+    press && action ? settle({ alias: "", triggers: [{ k: "button", device: t.device, press, ...(release ? { release } : {}) }], conditions: [], actions: [action] }, { [t.device]: all }) : null;
+  const other = pair(oppositeOf(t.press, all), flipped(a), t.release && (oppositeOf(t.release, all) ?? t.release));
+  if (other) return other;
+  if (a.k === "dim") return pair(shortOf(t.press, all), { k: "do", ...lamps, service: "toggle" });
+  return a.service === "toggle" && entitiesOf(a).every((id) => isDimmable(s[id])) ? pair(longOf(t.press, all), { k: "dim", ...lamps, dir: "both", step: PACE }) : null;
+}
+
 /** „Einschalten bei Überschuss“ → „Ausschalten, wenn er weg ist“. null, wenn es kein eindeutiges Gegenteil gibt. */
-export function counterpart(m: Model): Model | null {
+export function counterpart(m: Model, s: HassEntities = {}, known: Record<string, Press[]> = {}): Model | null {
   if (m.triggers.length !== 1 || m.actions.length !== 1) return null;
-  const t = m.triggers[0], a = m.actions[0];
-  if (a.k !== "do" || !FLIP[a.service] || !["light", "switch", "input_boolean", "fan", "cover"].includes(domainOf(a.entity))) return null;
+  const t = m.triggers[0];
+  if (t.k === "button") return partner(t, m.actions[0], s, known[t.device] ?? []);
+  const a = m.actions[0].k === "do" ? flipped(m.actions[0]) : null;
   // „Eines der Fenster geht auf“ hat kein einfaches Gegenteil: das andere könnte noch offen sein
-  if ("more" in t && t.more?.length) return null;
+  if (!a || ("more" in t && t.more?.length)) return null;
   let back: Trigger;
   if (t.k === "state" && FLIP[t.to]) back = { ...t, to: FLIP[t.to], min: t.min || (domainOf(t.entity) === "binary_sensor" ? 3 : 0) };
   else if (t.k === "number" && t.entity === HOME) back = { ...t, op: t.op === "above" ? "below" : "above", value: t.op === "above" ? 1 : 0, min: 0 };
@@ -694,5 +816,5 @@ export function counterpart(m: Model): Model | null {
   else if (t.k === "sun") back = { k: "sun", event: t.event === "sunset" ? "sunrise" : "sunset", offset: 0 };
   else if (t.k === "time") back = { k: "time", at: `${String((Number(t.at.slice(0, 2)) + 2) % 24).padStart(2, "0")}:${t.at.slice(3)}` };
   else return null;
-  return { alias: "", triggers: [back], conditions: [], actions: [{ k: "do", entity: a.entity, ...(a.more ? { more: a.more } : {}), service: FLIP[a.service] }] };
+  return { alias: "", triggers: [back], conditions: [], actions: [a] };
 }

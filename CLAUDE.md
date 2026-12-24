@@ -50,7 +50,11 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     src/views/Builder, NewDevice; components/steps   Seiten dazu; gespeichert wird über den Add-on-Server
                                 (/jotunland/automation/<id> → automations.yaml, ID-Präfix jotunland_eigen_)
     src/buttons.ts              Taster: Geräte-Auslöser ohne Entität (device_automation/trigger/list), Mithören über
-                                subscribe_trigger. Zigbee2MQTT legt eine Taste erst beim ersten Druck an
+                                subscribe_trigger. Zigbee2MQTT legt eine Taste erst beim ersten Druck an.
+                                releaseOf() sucht zum Halten das Loslassen, je Hersteller heißt es anders
+    src/dim.ts, components/DimFields   Dimmen am Taster: ein Ablauf mit den Auslösern halten und loslassen, mode restart –
+                                das Loslassen bricht ab. Die Rechnung steht als Vorlage für HA und in TypeScript fürs
+                                Ausprobieren: immer beide ändern. settle() stellt Halten oder Stufen nach den Tasten ein
     src/roomSensor.ts, components/RoomSensor   Raumfühler für TRVZB: je Thermostat eine Automation
                                 (jotunland_raumfuehler_<device_id>). Zigbee2MQTT nennt die Auswahl je nach Version
                                 internal/external oder local_/remote_temperature – immer über `options` wählen

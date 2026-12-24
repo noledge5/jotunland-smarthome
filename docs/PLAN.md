@@ -1,6 +1,6 @@
 # Jotunland – offene Punkte und Plan
 
-Stand: 23.12.2026 · Add-on 1.7.0 · Paket-Version 12
+Stand: 24.12.2026 · Add-on 1.8.0 · Paket-Version 12
 
 ## Stand heute
 
@@ -47,8 +47,8 @@ Entscheidungen dazu:
 ## Offen am Baukasten
 
 1. **Mit echter Hardware prüfen:** getestet mit Home Assistant 2026.2 und einem nachgebauten Zigbee2MQTT.
-   Erster echter Fall ist die Repeater-Steckdose.
-2. **Dimmen durch Halten** (Halten macht heller, Loslassen stoppt). Bisher löst jede Taste einen einzelnen Schritt aus.
+   Erster echter Fall ist die Repeater-Steckdose. Auch Dimmen lief bisher nur mit dem nachgebauten Taster; ZHA, Hue,
+   Shelly und Lutron sind nur anhand ihrer Tastennamen geprüft. Im Haus hängt noch kein Taster.
 
 ## Erledigt mit 1.2.0: Raumfühler für TRVZB
 
@@ -110,6 +110,26 @@ Entscheidungen dazu:
   Tabelle aus dem Paket.
 - Zustände liest die Oberfläche über einen eigenen Empfänger (`src/ha/entities.ts`): Die Bibliothek kopierte bei jeder
   Meldung alle Entitäten.
+
+## Erledigt mit 1.8.0: Dimmen mit dem Taster
+
+- Halten und Loslassen sind zwei Auslöser **desselben** Ablaufs (`id: halten`, `id: loslassen`) mit `mode: restart`: Das
+  Loslassen startet ihn neu und bricht so das Dimmen ab. Ein „Warten auf Loslassen“ zwischen den Schritten verpasste
+  jedes Loslassen, das kommt, während gerade ein Befehl unterwegs ist.
+- Home Assistant gibt alle 0,4 s die nächste Helligkeit vor. Das geht mit jeder dimmbaren Lampe und mit mehreren
+  zugleich. Geht das Loslassen im Funk verloren, ist bei ganz hell oder ganz dunkel trotzdem Schluss.
+- „Dunkler“ schaltet nie aus (1 % bleibt) und macht ausgeschaltete Lampen nicht an.
+- „Nur wenn“ gilt fürs Halten, das Loslassen kommt immer durch. Loslassen ohne laufendes Dimmen zählt nicht, ebenso
+  Halten, das ein Taster (Hue) jede Sekunde neu meldet: `this.attributes.current` in der ersten Bedingung.
+- Home Assistant hebt fünf Läufe je Ablauf auf, und jedes Halten macht zwei daraus. „Letzte Läufe“ zeigt beim Dimmen
+  deshalb nur die letzten zwei oder drei.
+- Beim Loslassen müssen die Nummern stimmen (`1_hold` → `1_release`). Ein falsches Paar wäre schlimmer als keins: Das
+  Licht liefe weiter. Durchgesehen mit den Tastenlisten aus `zigbee-herdsman-converters` 26.146.0 (572 Geräte lesbar):
+  332 kennen ein Halten, 253 davon ein Loslassen dazu.
+- Zigbee2MQTT kennt eine Taste erst nach dem ersten Mal. Deshalb liest der Baukasten die Tasten beim Speichern noch
+  einmal; bis dahin kann ein allgemeineres Loslassen das richtige vertreten.
+- In Stufen läuft der Ablauf mit `mode: queued`: Mit `single` ginge ein Druck verloren, der kommt, während der vorige
+  Befehl noch unterwegs ist (Drehregler, langsame Brücken).
 
 ## Merkzettel
 

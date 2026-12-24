@@ -8,6 +8,8 @@
 
 **Rückblick** – wann ein Ablauf in den letzten sieben Tagen gelaufen wäre, gerechnet aus den echten Werten. Schaltet nichts.
 
+**Dimmen** – ein Taster ändert die Helligkeit: stufenlos, solange man ihn hält, oder um eine Stufe je Druck. Stufenlos geht nur, wenn der Taster auch das Loslassen meldet.
+
 **Zeitraffer** – die letzten 24 Stunden im Hausbild, abgespielt oder von Hand durchfahren. Zeigt nur, was wirklich aufgezeichnet wurde.
 
 **Bewegung** – was sich im Bild von selbst bewegt: Stromfluss, Himmel, Wetter, Übergänge. „Automatisch“ richtet sich nach dem Gerät. Steht sie still, muss das Bild trotzdem alles sagen: Pfeile zeigen dann, wohin der Strom fließt.

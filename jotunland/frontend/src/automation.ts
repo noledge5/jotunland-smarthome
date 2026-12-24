@@ -2,6 +2,7 @@ import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import { fmtNum, fmtState, fmtUnit, name, quoted } from "./format";
 import { deviceNames } from "./ha/store";
 import { longOf, oppositeOf, PRESS_KEYS, pressKey, pressLabel, releaseOf, shortOf, wayOf, type Press } from "./buttons";
+import { CHEAP_END, cheapGuard, cheapTrigger, isCheapGuard, nextCheap, priceDays, readCheap, SHORTEST, spanOf, wholeDay, type Cheap } from "./cheap";
 import { buildDim, isDimmable, PACE, readDim, same, STAIR } from "./dim";
 
 /* ------------------------------------------------------------------------- *
@@ -26,7 +27,9 @@ export type Trigger =
   /** Taster oder Fernbedienung; press leer = Taste noch nicht gewählt. release nur beim Dimmen: so meldet er das Loslassen */
   | { k: "button"; device: string; press: Press; release?: Press }
   /** offset in Minuten, negativ = vorher */
-  | { k: "sun"; event: "sunrise" | "sunset"; offset: number };
+  | { k: "sun"; event: "sunrise" | "sunset"; offset: number }
+  /** billigste Stunden am Stück */
+  | ({ k: "cheap" } & Cheap);
 export type Cond =
   | StateTest
   | NumberTest
@@ -61,6 +64,8 @@ export type Config = Record<string, unknown>;
 export const ID_PREFIX = "jotunland_eigen_";
 export const LOG_NAME = "Jotunland Automation";
 export const SURPLUS = "sensor.jotunland_pv_ueberschuss";
+/** Lademodus der Wallbox aus dem Paket */
+export const CHARGE_MODE = "input_select.jotunland_wallbox_modus";
 export const AWAY = "input_boolean.jotunland_abwesend";
 export const MELDEN = "script.jotunland_melden";
 /** Zustand = Anzahl der Personen, die zuhause sind */
@@ -210,13 +215,17 @@ function describeTest(x: Test, s: HassEntities, last = false): string {
 
 export function describeTrigger(t: Trigger, s: HassEntities, brief?: boolean): string {
   const gap = missing(t);
-  if (gap && t.k !== "button") return gap;
+  if (gap && t.k !== "button" && t.k !== "cheap") return gap;
   switch (t.k) {
     case "time":
       return `Um ${t.at} Uhr`;
     case "sun": {
       const at = t.event === "sunset" ? "Sonnenuntergang" : "Sonnenaufgang";
       return t.offset ? `${minutes(Math.abs(t.offset))} ${t.offset < 0 ? "vor" : "nach"} ${at}` : `Bei ${at}`;
+    }
+    case "cheap": {
+      const when = t.end ? "Nach der günstigsten Zeit" : "Zur günstigsten Zeit";
+      return brief ? when : gap ? `${when}: ${gap}` : `${when} (${minutes(t.len)}${wholeDay(t) ? "" : ` zwischen ${t.from} und ${t.to} Uhr`})`;
     }
     case "button": {
       if (!t.device) return gap;
@@ -310,6 +319,7 @@ export function missing(x: Step): string {
     case "time":
       if ("at" in x) return CLOCK.test(x.at) ? "" : "Uhrzeit eingeben";
       return !CLOCK.test(x.from) || !CLOCK.test(x.to) ? "Uhrzeiten eingeben" : x.from === x.to ? "Zwei verschiedene Uhrzeiten wählen" : "";
+    case "cheap": return !(x.len >= SHORTEST) ? x.len ? "Dauer länger wählen" : "Dauer wählen" : !CLOCK.test(x.from) || !CLOCK.test(x.to) ? "Uhrzeiten eingeben" : x.len <= spanOf(x) ? "" : wholeDay(x) ? "Kürzere Dauer wählen" : "Zeitraum länger wählen";
     case "button": return !x.device ? "Taster wählen" : x.press.type ? "" : "Taste wählen";
     case "days": return x.days.length ? "" : "Tage wählen";
     case "notify": return x.message.trim() ? "" : "Text der Meldung eingeben";
@@ -364,21 +374,24 @@ export function fillSame(m: Model, want: string[] | undefined, from: Step): Mode
 /* ------------------------------------------------- Platzhalter in Meldungen -- */
 
 /* Im Baukasten [Gerät], in Home Assistant eine Vorlage. „is defined“, weil ein von Hand gestarteter Ablauf keinen
-   Auslöser hat: ohne die Prüfung bricht er ab und die Meldung kommt nie an. */
+   Auslöser hat: ohne die Prüfung bricht er ab und die Meldung kommt nie an. Zur günstigsten Zeit ist kein Gerät der Anlass. */
+const NOT_CHEAP = " and guenstig is not defined";
 const COMMA = "| replace('.', ',')";
 const reading = (id: string, quoted = `'${id}'`) =>
   id.startsWith("climate.") ? `(state_attr(${quoted}, 'current_temperature') ~ ' °C')` : `states(${quoted}, rounded=True, with_unit=True)`;
 const HOLDERS: Record<string, string> = {
-  "[Gerät]": "{{ trigger.to_state.name if trigger.to_state is defined else 'Ein Gerät' }}",
-  "[Wert]": `{{ (${reading("climate.", "trigger.entity_id")} if trigger.entity_id.startswith('climate.') else ${reading("", "trigger.entity_id")}) ${COMMA} if trigger.entity_id is defined else '' }}`,
+  "[Gerät]": `{{ trigger.to_state.name if trigger.to_state is defined${NOT_CHEAP} else 'Ein Gerät' }}`,
+  "[Wert]": `{{ (${reading("climate.", "trigger.entity_id")} if trigger.entity_id.startswith('climate.') else ${reading("", "trigger.entity_id")}) ${COMMA} if trigger.entity_id is defined${NOT_CHEAP} else '' }}`,
   "[Uhrzeit]": "{{ now().strftime('%H:%M') }}",
+  "[Ende]": CHEAP_END,
 };
 const sensorHolder = (id: string) => `{{ ${reading(id)} ${COMMA} }}`;
-const HOLDER = /\[(?:Gerät|Wert|Uhrzeit|[a-z_]+\.[a-z0-9_]+)\]/g;
+const HOLDER = /\[(?:Gerät|Wert|Uhrzeit|Ende|[a-z_]+\.[a-z0-9_]+)\]/g;
 const toTemplate = (text: string) => text.replace(HOLDER, (h) => HOLDERS[h] ?? sensorHolder(h.slice(1, -1)));
 const fromTemplate = (text: string) =>
   Object.entries(HOLDERS)
-    .reduce((t, [h, tpl]) => t.split(tpl).join(h), text)
+    // Bis 1.9.0 gab es die günstigste Zeit noch nicht
+    .reduce((t, [h, tpl]) => t.split(tpl).join(h).split(tpl.replace(NOT_CHEAP, "")).join(h), text)
     .replace(/\{\{ \(?stat[^{}]*?\('([a-z_]+\.[a-z0-9_]+)'[^{}]*\}\}/g, (all, id: string) => (all === sensorHolder(id) ? `[${id}]` : all));
 
 /** [sensor.aussentemperatur] → [Außentemperatur] */
@@ -388,9 +401,18 @@ export const readingNow = (s: HassEntities, id: string): string =>
   id.startsWith("climate.") && s[id]?.attributes.current_temperature != null ? fmtUnit(Number(s[id].attributes.current_temperature), "°C") : fmtState(s[id]);
 /** So käme die Meldung jetzt an */
 export function previewText(text: string, m: Pick<Model, "triggers">, s: HassEntities): string {
-  const id = m.triggers.map((t) => entitiesOf(t)[0]).find(Boolean);
-  const now = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  return text.replace(HOLDER, (h) => (h === "[Gerät]" ? (id ? nameOf(s, id) : "Ein Gerät") : h === "[Wert]" ? (id ? readingNow(s, id) : "") : h === "[Uhrzeit]" ? now : readingNow(s, h.slice(1, -1))));
+  const id = m.triggers.map((t) => entitiesOf(t)[0]).find(Boolean), cheap = m.triggers.find((t) => t.k === "cheap");
+  const clock = (t: number) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const holder = (h: string) => {
+    switch (h) {
+      case "[Gerät]": return id ? nameOf(s, id) : "Ein Gerät";
+      case "[Wert]": return id ? readingNow(s, id) : "";
+      case "[Uhrzeit]": return clock(Date.now());
+      case "[Ende]": return cheap && complete(cheap) ? clock(nextCheap(cheap, priceDays(s), Date.now()).end) : "";
+      default: return readingNow(s, h.slice(1, -1));
+    }
+  };
+  return text.replace(HOLDER, holder);
 }
 
 /* ------------------------------------------------- Modell → HA-Automation -- */
@@ -412,6 +434,7 @@ const buildTrigger = (t: Trigger): Config => {
     case "time": return { trigger: "time", at: `${t.at}:00` };
     case "button": return { trigger: "device", device_id: t.device, ...t.press };
     case "sun": return { trigger: "sun", event: t.event, ...(t.offset ? { offset: hms(t.offset) } : {}) };
+    case "cheap": return cheapTrigger(t);
   }
 };
 const buildCond = (c: Cond): Config => {
@@ -500,7 +523,7 @@ export function build(m: Model, s: HassEntities): Config {
     alias: m.alias,
     description: m.description ?? "",
     triggers: held ? heldTriggers(m.triggers as Required<Button>[]) : m.triggers.map(buildTrigger),
-    conditions: held ? heldConds(buildConds(m)) : buildConds(m),
+    conditions: held ? heldConds(buildConds(m)) : [...(m.triggers.some((t) => t.k === "cheap") ? [cheapGuard(Date.now())] : []), ...buildConds(m)],
     actions: [
       ...(held ? [NOT_LET] : []),
       ...steps.slice(0, lead),
@@ -614,6 +637,10 @@ function parseTrigger(o: unknown): Trigger[] {
   if (kind === "sun") {
     const t = only(o, ["trigger", "platform", "event", "offset"]);
     return [{ k: "sun", event: t.event === "sunset" || t.event === "sunrise" ? t.event : fail(), offset: toMin(t.offset) }];
+  }
+  if (kind === "template") {
+    const t = only(o, ["trigger", "platform", "value_template", "variables"]);
+    return [{ k: "cheap", ...(readCheap(t.value_template, t.variables) ?? fail()) }];
   }
   return fail();
 }
@@ -741,6 +768,9 @@ function parseHeld(all: unknown[]): Trigger[] {
   return same(heldTriggers(out), all) ? out : fail();
 }
 
+/** Hat dieser gespeicherte Ablauf die günstigste Zeit als Auslöser? Dann steht vor den eigenen Bedingungen eine, die doppelte Starts verhindert */
+export const isCheapConfig = (c: Config) => isCheapGuard(list(c.conditions ?? c.condition)[0]);
+
 /** Bedingung, an der ein Lauf scheiterte – last_step aus dem Protokoll heißt z. B. „condition/1/entity_id/0“ */
 export function describeStop(c: Config, step: string, s: HassEntities): string {
   const held = isHeldConfig(c), i = (held ? /^condition\/1\/conditions\/1\/conditions\/(\d+)/ : /^condition\/(\d+)/).exec(step)?.[1];
@@ -761,6 +791,8 @@ export function parse(c: Config): Model | null {
     if (Object.keys(c).some((k) => !known.includes(k))) return null;
     const held = isHeldConfig(c), triggers = list(c.triggers ?? c.trigger);
     const actions = parseActions(list(c.actions ?? c.action).filter((a) => !(isObj(a) && a.action === "logbook.log" && isObj(a.data) && a.data.name === LOG_NAME)), held);
+    const parsed = held ? parseHeld(triggers) : triggers.flatMap(parseTrigger), cheap = parsed.some((t) => t.k === "cheap");
+    if (cheap !== isCheapConfig(c)) return null; // ohne diese Bedingung liefe er nach einem Neustart doppelt
     const auto = held ? "restart" : usualMode(actions);
     const mode = c.mode === undefined ? "single" : toText(c.mode);
     if (held && mode !== auto) return null; // ohne Neustart hörte das Loslassen nicht auf
@@ -768,8 +800,8 @@ export function parse(c: Config): Model | null {
       alias: toText(c.alias ?? ""),
       ...(c.description ? { description: toText(c.description) } : {}),
       ...(mode !== auto ? { mode } : {}),
-      triggers: held ? parseHeld(triggers) : triggers.flatMap(parseTrigger),
-      ...parseConds(held ? innerConds(c) : list(c.conditions ?? c.condition)),
+      triggers: parsed,
+      ...parseConds(held ? innerConds(c) : list(c.conditions ?? c.condition).slice(cheap ? 1 : 0)),
       actions,
     };
   } catch (e) {
@@ -783,8 +815,11 @@ export function parse(c: Config): Model | null {
 const FLIP: Record<string, string> = { on: "off", off: "on", open: "closed", closed: "open", home: "not_home", not_home: "home", turn_on: "turn_off", turn_off: "turn_on", open_cover: "close_cover", close_cover: "open_cover" };
 
 const FLIPS = ["light", "switch", "input_boolean", "fan", "cover"];
+/** Zurück heißt beim Laden: wieder mit Sonne */
+const FLIP_CHARGE: Record<string, string> = { Sofort: "PV-Überschuss", "PV-Überschuss": "Sofort" };
 const flipped = (a: Action): Action | null =>
   a.k === "dim" ? (a.dir === "both" ? null : { ...a, dir: a.dir === "up" ? "down" : "up" })
+  : a.k === "do" && a.entity === CHARGE_MODE && FLIP_CHARGE[String(a.value)] ? { ...a, value: FLIP_CHARGE[String(a.value)] }
   : a.k === "do" && FLIP[a.service] && FLIPS.includes(domainOf(a.entity)) ? { k: "do", entity: a.entity, ...(a.more ? { more: a.more } : {}), service: FLIP[a.service] } : null;
 
 /** Was zu einer Taste noch passt: „Heller“ → „Dunkler“, „Ein“ → „Aus“, und auf derselben Taste lange halten ↔ kurz drücken */
@@ -813,7 +848,10 @@ export function counterpart(m: Model, s: HassEntities = {}, known: Record<string
   // Läuft das Gerät, verbraucht es den Überschuss selbst – aus also erst, wenn fast nichts mehr übrig ist
   else if (t.k === "number") back = { ...t, op: t.op === "above" ? "below" : "above", value: t.entity === SURPLUS ? 100 : t.value };
   else if (t.k === "sun") back = { k: "sun", event: t.event === "sunset" ? "sunrise" : "sunset", offset: 0 };
+  else if (t.k === "cheap") back = { k: t.k, len: t.len, from: t.from, to: t.to, ...(t.end ? {} : { end: true }) };
   else if (t.k === "time") back = { k: "time", at: `${String((Number(t.at.slice(0, 2)) + 2) % 24).padStart(2, "0")}:${t.at.slice(3)}` };
   else return null;
-  return { alias: "", triggers: [back], conditions: [], actions: [a] };
+  // Wer inzwischen von Hand umgestellt hat, behält das
+  const mode: Cond[] = a.k === "do" && a.entity === CHARGE_MODE ? [{ k: "state", entity: CHARGE_MODE, to: FLIP_CHARGE[String(a.value)] }] : [];
+  return { alias: "", triggers: [back], conditions: mode, actions: [a] };
 }

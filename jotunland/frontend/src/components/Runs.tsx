@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ListChecks } from "lucide-react";
 import { useHass } from "../ha/HassContext";
 import { automationById, deviceNames, store, useStates } from "../ha/store";
-import { describeStop, describeTrigger, entitiesOf, isHeldConfig, nameOf, parse, type Config } from "../automation";
+import { describeStop, describeTrigger, entitiesOf, isCheapConfig, isHeldConfig, nameOf, parse, type Config } from "../automation";
 import { fmtClock, fmtDay, translate } from "../history";
 import { nb } from "../format";
 import { Badge, Card, Skeleton } from "./ui";
@@ -19,7 +19,8 @@ interface Trace {
 }
 
 type Result = { tone: "ok" | "muted" | "bad" | "info"; text: string; note?: string };
-/** null: kein eigener Lauf. Beim Dimmen beendet das Loslassen nur den vorigen, und manche Taster melden das Halten immer wieder. */
+/** null: kein eigener Lauf. Beim Dimmen beendet das Loslassen nur den vorigen, und manche Taster melden das Halten immer wieder.
+ *  Nach einem Neustart sieht die günstigste Zeit nach, ob sie schon dran war. */
 export function resultOf(t: Trace, raw: Config | undefined): Result | null {
   if (t.error) return { tone: "bad", text: "Fehler", note: t.error };
   if (t.state === "running") return { tone: "info", text: "läuft gerade" };
@@ -29,6 +30,7 @@ export function resultOf(t: Trace, raw: Config | undefined): Result | null {
     if (t.script_execution === "cancelled" || t.script_execution === "finished") return { tone: "ok", text: "gedimmt" };
     if (t.script_execution === "aborted" && stop?.condition) return { tone: "muted", text: "nichts zu tun", note: "Heller oder dunkler ging es nicht" };
   }
+  if (raw && t.script_execution === "failed_conditions" && isCheapConfig(raw) && /^condition\/0(\/|$)/.test(at)) return null;
   switch (t.script_execution) {
     case "finished": return { tone: "ok", text: "gelaufen" };
     case "failed_conditions": {
@@ -68,6 +70,9 @@ export function Runs({ id, raw }: { id: string; raw?: Config }) {
     // „mqtt topic zigbee2mqtt/Taster Flur/action“ nennt das Gerät, aber nicht die Taste
     const keys = /^(mqtt topic|event|device)\b/.test(t.trigger) ? (m?.triggers ?? []).filter((x) => x.k === "button") : [];
     if (keys.length) return keys.length === 1 ? describeTrigger(keys[0], store.states) : [...new Set(keys.map((x) => deviceNames.get(x.device) ?? "Taster"))].join(" oder ");
+    // „time change or manual update via template“
+    const cheap = / via template$/.test(t.trigger) ? (m?.triggers ?? []).filter((x) => x.k === "cheap") : [];
+    if (cheap.length) return describeTrigger(cheap[0], store.states, cheap.length > 1);
     const id = /\b[a-z_]+\.[a-z0-9_]+\b/.exec(t.trigger)?.[0];
     const hit = id && m?.triggers.find((x) => entitiesOf(x).includes(id));
     return hit && "entity" in hit ? describeTrigger({ ...hit, entity: id, more: undefined }, store.states) : id ? nameOf(store.states, id) : translate(t.trigger);

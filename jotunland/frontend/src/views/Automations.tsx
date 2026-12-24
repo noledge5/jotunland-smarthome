@@ -3,7 +3,7 @@ import { Car, ChevronRight, Droplets, PencilLine, Play, Plus, ScrollText, Slider
 import { PAGE, part } from "../components/part";
 import { useHass } from "../ha/HassContext";
 import { store, useEntityById, useStates } from "../ha/store";
-import { entitiesOf, ID_PREFIX, isHeld, parse, RUN_HELD, suggestAlias, type Config, type Model } from "../automation";
+import { complete, entitiesOf, ID_PREFIX, isHeld, parse, RUN_HELD, suggestAlias, type Config, type Model } from "../automation";
 import { draftStore, freshStore, readEdit } from "../drafts";
 import { nextStart } from "../live";
 import { INTERNAL_SCRIPT } from "../setup";
@@ -37,7 +37,7 @@ function useModels(list: EntityInfo[]): Record<string, Model | null> {
 /** Was in der Zeile unter dem Namen steht: nächster Start, sonst der letzte */
 function useWhen(id: string, m?: Model | null): string[] {
   return useStates((s) => {
-    const t = m?.triggers.find((x) => x.k === "sun" || x.k === "time"), last = s[id]?.attributes.last_triggered as string | null | undefined;
+    const t = m?.triggers.find((x) => complete(x) && (x.k === "sun" || x.k === "time" || x.k === "cheap")), last = s[id]?.attributes.last_triggered as string | null | undefined;
     const next = t && s[id]?.state === "on" ? nextStart(t, s, Date.now()) : undefined;
     return [next ?? "", last ? `zuletzt ${relTime(last)}` : next ? "" : "noch nie gelaufen"].filter(Boolean);
   });

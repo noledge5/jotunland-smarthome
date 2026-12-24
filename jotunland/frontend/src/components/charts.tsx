@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { still } from "./motion";
 
 /* Diagramme zeichnen in echter Pixelbreite: Schrift und Linien bleiben auf jedem Gerät gleich groß. */
 
@@ -40,7 +41,7 @@ export interface Series {
 const PAD = { l: 34, r: 10, t: 22, b: 22 };
 
 /** Zeitverlauf mit Fadenkreuz. Eine gemeinsame Achse für alle Reihen. */
-export function TimeChart({ series, from, to, height = 200, format, tick, xTicks, label, zero, max: fixedMax, ticks: tickCount = 4, unit, bands, now }: {
+export function TimeChart({ series, from, to, height = 200, format, tick, xTicks, label, zero, max: fixedMax, ticks: tickCount = 4, unit, bands, now, fade }: {
   series: Series[];
   from: number;
   to: number;
@@ -56,10 +57,12 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
   ticks?: number;
   /** Einheit der Achse, steht einmal oben links */
   unit?: string;
-  /** hervorgehobene Zeiten */
-  bands?: { start: number; end: number }[];
+  /** hervorgehobene Zeiten. Rückt eine mit derselben id woanders hin, gleitet sie */
+  bands?: { id: number; start: number; end: number }[];
   /** Strich für jetzt; was davor liegt, tritt zurück */
   now?: number;
+  /** weitere Zeiten, die zurücktreten */
+  fade?: { start: number; end: number }[];
 }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [at, setAt] = useState<number>();
@@ -77,7 +80,9 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
   const iw = Math.max(1, w - PAD.l - PAD.r), ih = height - PAD.t - PAD.b;
   const x = (t: number) => PAD.l + ((t - from) / (to - from)) * iw;
   const y = (v: number) => PAD.t + (1 - (v - box!.lo) / (box!.hi - box!.lo)) * ih;
-  const picks = (bands ?? []).map((b) => ({ x: x(b.start), width: Math.max(2, x(b.end) - x(b.start)) }));
+  const picks = (bands ?? []).map((b) => ({ key: b.id, x: x(b.start), width: Math.max(2, x(b.end) - x(b.start)) }));
+  const past = now !== undefined && now > from && now < to ? now : undefined;
+  const faded = [...(past === undefined ? [] : [{ start: from, end: past }]), ...(fade ?? []).map((f) => ({ start: Math.max(f.start, past ?? from), end: Math.min(f.end, to) }))].filter((f) => f.end > f.start);
 
   const paths = useMemo(() => {
     if (!box || !w) return [];
@@ -145,22 +150,22 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
           {xTicks.map((k) => (
             <text key={k.t} className="axis" x={x(k.t)} y={height - 5} textAnchor={k.t <= from ? "start" : k.t >= to ? "end" : "middle"}>{k.label}</text>
           ))}
-          {picks.map((r) => <rect key={r.x} className="pick-band" {...r} y={PAD.t} height={ih} rx={4} />)}
+          {picks.map(({ key: k, ...r }) => <PickBand key={k} {...r} y={PAD.t} height={ih} />)}
           {paths.map((p, i) => p.area && <path key={`a${series[i].key}`} d={p.area} fill={series[i].color} opacity={0.14} />)}
           {paths.map((p, i) => <path key={series[i].key} d={p.line} fill="none" stroke={series[i].color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
           {picks.length > 0 && (
             <>
-              <clipPath id={clip}>{picks.map((r) => <rect key={r.x} {...r} y={0} height={height} />)}</clipPath>
-              {paths.map((p, i) => <path key={series[i].key} className="pick-line" d={p.line} clipPath={`url(#${clip})`} />)}
+              <clipPath id={clip}>{picks.map(({ key: k, ...r }) => <rect key={k} {...r} y={0} height={height} />)}</clipPath>
+              {paths.map((p, i) => <path key={`${series[i].key}${picks.map((r) => `${r.x} ${r.width}`)}`} className="pick-line" d={p.line} clipPath={`url(#${clip})`} />)}
             </>
           )}
-          {now !== undefined && now > from && now < to && (
+          {faded.map((f) => <rect key={f.start} className="past" x={x(f.start)} width={x(f.end) - x(f.start)} y={PAD.t - 3} height={ih + 6} />)}
+          {past !== undefined && (
             <>
-              <rect className="past" x={PAD.l} width={x(now) - PAD.l} y={PAD.t - 3} height={ih + 6} />
-              <line className="now" x1={x(now)} x2={x(now)} y1={PAD.t} y2={PAD.t + ih} />
+              <line className="now" x1={x(past)} x2={x(past)} y1={PAD.t} y2={PAD.t + ih} />
               {series.map((s) => {
-                const v = valueAt(s, now);
-                return v === undefined ? null : <circle key={s.key} cx={x(now)} cy={y(v)} r={5} className="now-dot" />;
+                const v = valueAt(s, past);
+                return v === undefined ? null : <circle key={s.key} cx={x(past)} cy={y(v)} r={5} className="now-dot" />;
               })}
             </>
           )}
@@ -186,6 +191,18 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
       )}
     </div>
   );
+}
+
+/** Hervorgehobene Zeit. Ändert sie sich, gleitet der Balken an seine neue Stelle */
+function PickBand({ x, width, y, height }: { x: number; width: number; y: number; height: number }) {
+  const ref = useRef<SVGRectElement>(null), last = useRef<{ x: number; width: number }>(undefined);
+  useLayoutEffect(() => {
+    const old = last.current;
+    last.current = { x, width };
+    if (!old || (old.x === x && old.width === width) || still()) return;
+    ref.current!.animate([{ transform: `translateX(${old.x - x}px) scaleX(${old.width / width})` }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  }, [x, width]);
+  return <rect ref={ref} className="pick-band" x={x} width={width} y={y} height={height} rx={4} />;
 }
 
 function Tip({ x, w, children }: { x: number; w: number; children: ReactNode }) {

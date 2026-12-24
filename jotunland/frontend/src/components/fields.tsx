@@ -40,7 +40,8 @@ const unitOf = (m: number) => (m >= 60 && m % 60 === 0 ? "h" : m % 1 ? "s" : "mi
 
 /** Dauer in Minuten: übliche Werte zum Antippen, „Andere …“ nimmt jede Zahl */
 export function Duration({ label, value, options, onChange, seconds, hint }: { label: string; value: number; options: number[]; onChange: (m: number) => void; /** auch Sekunden */ seconds?: boolean; hint?: ReactNode }) {
-  const [own, setOwn] = useState(!options.includes(value));
+  // 0 heißt: noch nichts gewählt (oder „sofort“)
+  const [own, setOwn] = useState(value > 0 && !options.includes(value));
   const [unit, setUnit] = useState(() => unitOf(value));
   const size = UNITS.find((u) => u.value === unit)!.min;
   const amount = Math.round((value / size) * 100) / 100;

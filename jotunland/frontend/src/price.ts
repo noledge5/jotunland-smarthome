@@ -1,9 +1,10 @@
 import { useEffect, useMemo } from "react";
+import { cheapIn, PRICES, type PriceDays } from "./cheap";
 import { flows, type Bucket } from "./energy";
 import { centFactor } from "./format";
 import { useHass } from "./ha/HassContext";
-import { createStore, onReset, store } from "./ha/store";
-import { addDays, useToday } from "./history";
+import { createStore, onReset, store, useStates } from "./ha/store";
+import { addDays, startOfDay, useToday } from "./history";
 import { dayKey } from "./roomPlan";
 import { createUserData } from "./userData";
 
@@ -189,15 +190,22 @@ export function meanPrice(list: Price[], a: number, b: number): number | undefin
   return b > a && time >= (b - a) * 0.999 ? ct / time : undefined;
 }
 
-/** Wann `hours` Stunden am Stück am wenigsten kosten: Anfang frühestens `after`, vor `before` */
-export function cheapest(list: Price[], hours: number, after: number, before = Infinity): Price | undefined {
-  let best: Price | undefined;
-  for (const start of [after, ...list.map((p) => p.start).filter((t) => t > after && t < before)]) {
-    const ct = meanPrice(list, start, start + hours * HOUR);
-    // Zehntelcent sind keine Wartezeit wert: dann lieber früher
-    if (ct !== undefined && (!best || ct < best.ct - 0.1)) best = { start, end: start + hours * HOUR, ct };
-  }
-  return best;
+export interface Slot extends Price {
+  name: "Jetzt" | "Heute" | "Morgen";
+}
+/**
+ * Wann `len` Minuten am Stück am wenigsten kosten: jetzt, heute noch und morgen. „Heute“ nur, wenn Warten etwas bringt.
+ * Ausgesucht nach denselben Regeln wie im Ablauf „Zur günstigsten Zeit“, bezahlt wird nach dem Tarif.
+ */
+export function slotsOf(len: number, days: PriceDays, tariffs: Tariff[], now: number): Slot[] {
+  const z = { len, from: "00:00", to: "00:00" }, today = startOfDay(now), l = len * 60_000;
+  const total = (ct: number, t: number) => priceOf(tariffAt(tariffs, t), ct) ?? ct;
+  const spots = [today, addDays(today, 1)].flatMap((d) => pricesOf(days, d)), here = meanPrice(spots, now, now + l);
+  const slot = (name: Slot["name"], day: number, after?: number): Slot[] => {
+    const { start, end, ct } = cheapIn(z, days, day, after);
+    return ct === undefined || (after !== undefined && here !== undefined && ct >= here - 0.1) ? [] : [{ name, start, end, ct: total(ct, start) }];
+  };
+  return [...(here === undefined ? [] : [{ name: "Jetzt" as const, start: now, end: now + l, ct: total(here, now) }]), ...slot("Heute", today, now), ...slot("Morgen", addDays(today, 1))];
 }
 
 export type Level = "günstig" | "normal" | "teuer";
@@ -280,11 +288,18 @@ async function want(ws: Ws, sensor: string, day: number, past: boolean) {
   }
 }
 
-/** Börsenpreise von heute und – sobald sie feststehen, gegen 13 Uhr – von morgen */
-export function usePrices(): Price[] {
+const QUARTER = HOUR / 4;
+/** Ein Tag aus dem Sensor des Pakets als Liste */
+export const pricesOf = (days: PriceDays, day: number): Price[] =>
+  days[dayKey(new Date(day))]?.preise.map((v, i) => ({ start: day + i * QUARTER, end: day + (i + 1) * QUARTER, ct: v / 100 })) ?? [];
+
+/** Was der Sensor des Pakets nicht weiß, fragt die Oberfläche selbst */
+function useKnown(): { days: Days; own: PriceDays } {
   const { ws, status, ready, mapping, isDemo } = useHass();
   const sensor = mapping["energy.price"];
   const today = useToday(), days = known.use();
+  const own = useStates((s) => s[PRICES]?.attributes.tage as PriceDays | undefined) ?? NONE;
+  const has = [today, addDays(today, 1)].map((d) => !!own[dayKey(new Date(d))]).join();
   useEffect(() => {
     if (status !== "connected" || !ready || !sensor) return;
     if (owner !== sensor) {
@@ -293,7 +308,8 @@ export function usePrices(): Price[] {
     }
     const get = async () => {
       if (document.visibilityState !== "visible") return;
-      await Promise.all([want(ws, sensor, today, true), Date.now() > today + 12.5 * HOUR && want(ws, sensor, addDays(today, 1), false)]);
+      const [now, next] = has.split(",").map((x) => x === "true");
+      await Promise.all([!now && want(ws, sensor, today, true), !next && Date.now() > today + 12.5 * HOUR && want(ws, sensor, addDays(today, 1), false)]);
       if (!isDemo) remember(sensor, today);
     };
     void get();
@@ -303,6 +319,38 @@ export function usePrices(): Price[] {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", get);
     };
-  }, [ws, status, ready, sensor, today, isDemo]);
-  return useMemo(() => [today, addDays(today, 1)].flatMap((d) => days[d]?.list ?? []), [days, today]);
+  }, [ws, status, ready, sensor, today, isDemo, has]);
+  return { days, own };
+}
+const NONE: PriceDays = {};
+
+/** Börsenpreise von heute und – sobald sie feststehen, gegen 13 Uhr – von morgen */
+export function usePrices(): Price[] {
+  const { days, own } = useKnown(), today = useToday();
+  return useMemo(() => [today, addDays(today, 1)].flatMap((d) => (own[dayKey(new Date(d))] ? pricesOf(own, d) : days[d]?.list ?? [])), [days, own, today]);
+}
+
+/** Dieselben Preise für die Suche nach der günstigsten Zeit, nur ganze Tage. Das Paket kennt auch gestern */
+export function usePriceDays(): PriceDays {
+  const { days, own } = useKnown();
+  return useMemo(() => {
+    const asked = Object.entries(days).filter(([, d]) => d.full).map(([t, d]) => {
+      const day = Number(t), preise = Array.from({ length: Math.round((addDays(day, 1) - day) / QUARTER) }, (_, i) => Math.round((meanPrice(d.list, day + i * QUARTER, day + (i + 1) * QUARTER) ?? NaN) * 100));
+      return [dayKey(new Date(day)), { seit: (day - 11 * HOUR) / 1000, preise }] as const;
+    });
+    return { ...Object.fromEntries(asked.filter(([, d]) => !d.preise.some(Number.isNaN))), ...own };
+  }, [days, own]);
+}
+
+/** Ändert sich der Preis im Lauf des Tages? Bei festem Preis gibt es nichts abzuwarten */
+export function useHasPrice(): boolean {
+  const { mapping } = useHass();
+  const { tariffs } = useTariffs();
+  return !!mapping["energy.price"] && tariffAt(tariffs, Date.now())?.art !== "fest";
+}
+/** Kennt auch Home Assistant die Preise im Voraus? Das Paket fragt dafür die Integration Nord Pool */
+export function useHasForecast(): boolean {
+  const { mapping, infos } = useHass(), id = mapping["energy.price"];
+  const own = useMemo(() => /nord_?pool/.test(infos.find((i) => i.id === id)?.meta?.platform ?? id ?? ""), [infos, id]);
+  return useHasPrice() && own;
 }

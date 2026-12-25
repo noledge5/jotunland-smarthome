@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, Euro, Plug, SlidersHorizontal, TrendingDown, TrendingUp } from "lucide-react";
 import { startDraft } from "../drafts";
-import { cents, fmtCent, fmtEuro, fmtKwh, fmtNum, fmtTick } from "../format";
+import { cents, fmtCent, fmtEuro, fmtKwh, fmtNum, fmtTick, nb } from "../format";
 import { useEntity, useHass } from "../ha/HassContext";
 import { addDays, useToday } from "../history";
 import { costGroups, costsOf, levelOf, meanPrice, ownPrice, priceOf, slotsOf, sumCosts, sunny, tariffAt, totals, useHasForecast, useHasPrice, useOutlook, usePrices, useTariffs } from "../price";
@@ -61,7 +61,7 @@ export function PriceCard({ onTariff }: { onTariff: () => void }) {
               <li key={x.name} data-best={x.ct === low || undefined}><span>{x.name}</span><b>{x.name === "Jetzt" ? `bis ${until(x.end)}` : spanText(x)}{tariff && shareText(x.sun) && <small>{shareText(x.sun)}</small>}</b><span>{(!tariff && shareText(x.sun)) || fmtCent(x.ct)}</span></li>
             ))}
           </ul>
-          {sun && slots.some((x) => shareText(x.sun)) && <p className="hint">Eigener Strom ist eingerechnet{tariff ? `, die kWh zu ${fmtCent(ownPrice(tariffs, now).ct)}` : ""}. Das gilt für ein Gerät, das {needText(sun.watt)} braucht.</p>}
+          {sun && slots.some((x) => shareText(x.sun)) && <p className="hint">Eigener Strom ist eingerechnet{tariff ? `, die kWh zu ${nb(fmtCent(ownPrice(tariffs, now).ct))}` : ""}. Das gilt für ein Gerät, das {nb(needText(sun.watt))} braucht.</p>}
           {!two && <p className="hint">Die Preise für morgen kommen gegen 13 Uhr.</p>}
         </div>
       )}

@@ -3,7 +3,7 @@ import { ChevronRight, CloudSun, Plug } from "lucide-react";
 import { SURPLUS } from "../automation";
 import { outlookOf, SUN } from "../cheap";
 import { startDraft } from "../drafts";
-import { fmtKwh, fmtPower, fmtTick } from "../format";
+import { fmtKwh, fmtPower, fmtTick, nb } from "../format";
 import { useStates } from "../ha/store";
 import { addDays, fmtClock, fmtDay, useToday } from "../history";
 import { useHasForecast } from "../price";
@@ -36,7 +36,7 @@ export function SunCard() {
             <p>Jotunland kann vorhersagen, wie viel Strom deine Anlage heute und morgen liefert. Aktualisiere dafür einmal die Automationen.</p>
             <a className="btn small primary" href="#/einrichtung">Zur Einrichtung</a>
           </div>
-        ) : <p className="hint">{status === "lernt" ? "Jotunland lernt deine Anlage noch kennen. Dafür braucht es die Leistung von ein paar Tagen aus Home Assistant, dann steht hier die Vorhersage." : "Die Wettervorhersage ist gerade nicht erreichbar."}</p>}
+        ) : <p className="hint">{status === "lernt" ? "Jotunland lernt deine Anlage gerade kennen. Das dauert ein paar Minuten, bei einer neuen Anlage ein paar Tage." : "Die Wettervorhersage ist gerade nicht erreichbar."}</p>}
     </Card>
   );
 }
@@ -114,7 +114,7 @@ function Review() {
               </table>
             </div>
           )}
-          <p className="hint">{!days.length ? "Für die letzten Tage fehlen die Messwerte." : `„Erwartet“ ist die Vorhersage vom Abend davor. ${isFinite(off) ? `Im Mittel lag sie ${Math.round(off * 100)} % daneben. ` : ""}Tagsüber rechnet Jotunland alle drei Stunden neu, dann wird sie genauer.`}</p>
+          <p className="hint">{!days.length ? "Für die letzten Tage fehlen die Messwerte." : `„Erwartet“ ist die Vorhersage vom Abend davor. ${isFinite(off) ? nb(`Im Mittel lag sie ${Math.round(off * 100)} % daneben. `) : ""}Tagsüber rechnet Jotunland alle drei Stunden neu, dann wird sie genauer.`}</p>
         </>
       )}
     </details>

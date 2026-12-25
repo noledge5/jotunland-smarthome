@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { complete, minutes, type Trigger } from "../automation";
 import { cheapIn, periodAt, PRICES, SHORTEST, spanOf, wholeDay } from "../cheap";
-import { fmtCent, fmtNum } from "../format";
+import { fmtCent, fmtNum, nb } from "../format";
 import { useStates } from "../ha/store";
 import { addDays, startOfDay, useToday } from "../history";
 import { nextStart } from "../live";
@@ -63,7 +63,7 @@ export function CheapFields({ x, set }: { x: Cheapest; set: (t: Trigger) => void
               })}
             </ul>
           )}
-        {gain !== undefined && <p className="hint" role="status">{Math.abs(gain) < 1 ? "Das ist fast so viel wie im Tagesschnitt." : `Das sind ${fmtNum(Math.abs(gain), 1)} ct ${gain > 0 ? "weniger" : "mehr"} als im Tagesschnitt.`}</p>}
+        {gain !== undefined && <p className="hint" role="status">{Math.abs(gain) < 1 ? "Das ist fast so viel wie im Tagesschnitt." : nb(`Das sind ${fmtNum(Math.abs(gain), 1)} ct ${gain > 0 ? "weniger" : "mehr"} als im Tagesschnitt.`)}</p>}
         {!installed && (
           <div className="note">
             <p>Home Assistant kennt die Preise noch nicht. Aktualisiere einmal die Automationen, dann startet der Ablauf zur richtigen Zeit.</p>
@@ -113,7 +113,7 @@ function SunFields({ x, set }: { x: Cheapest; set: (t: Trigger) => void }) {
         label="Sonne"
         hint={!x.sun ? "Sonst zählt nur der Preis an der Strombörse."
           : status !== "da" ? <>{SUNLESS[status ?? "wetter"]}{status === "paket" && <> <a href="#/einrichtung">Zur Einrichtung</a></>}</>
-          : `Strom, den Haus und Batterie nicht brauchen, kostet nur ${fmtCent(mine.ct)} je kWh. So viel ${mine.known ? "bekommst du" : "gibt es ungefähr"} fürs Einspeisen.${spare ? "" : " Bis morgen Abend ist voraussichtlich keiner übrig, dann zählt nur der Preis."}`}
+          : `Strom, den Haus und Batterie nicht brauchen, kostet nur ${nb(fmtCent(mine.ct))} je kWh. So viel ${mine.known ? "bekommst du" : "gibt es ungefähr"} fürs Einspeisen.${spare ? "" : " Bis morgen Abend ist voraussichtlich keiner übrig, dann zählt nur der Preis."}`}
       >
         <div className="helper"><span>Eigenen Strom einrechnen</span><Toggle label="Eigenen Strom einrechnen" on={!!x.sun} onChange={(on) => (on ? put(last) : set({ ...x, sun: undefined }))} /></div>
       </Field>

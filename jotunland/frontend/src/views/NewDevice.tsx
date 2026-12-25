@@ -7,6 +7,7 @@ import { fillSame, ID_PREFIX, type Model } from "../automation";
 import { KIND_LABEL, KIND_SHORT, looksTechnical, suggestDevices, type DeviceSuggestion, type EntityInfo, type Kind } from "../discovery";
 import { isDimmable } from "../dim";
 import { startDraft } from "../drafts";
+import { useHasForecast } from "../price";
 import { recipesFor, recipesForButton } from "../recipes";
 import { cleanName, ieeeOf, JOIN_SECONDS, useAdopt, useZigbee, type Joined, type Zigbee } from "../zigbee";
 import { EntityTile } from "../components/controls";
@@ -284,12 +285,12 @@ interface Idea {
 }
 
 /** Was sich mit dem Gerät anfangen lässt – dieselben Vorlagen wie im Baukasten, schon mit ihm gefüllt */
-function ideas(s: DeviceSuggestion, room: DeviceSuggestion[], infos: EntityInfo[]): Idea[] {
+function ideas(s: DeviceSuggestion, room: DeviceSuggestion[], infos: EntityInfo[], forecast: boolean): Idea[] {
   const own = s.entities.filter((e) => !e.meta?.hidden);
   const out: Idea[] = [];
   if (own.some((e) => ["window", "door", "opening"].includes(e.deviceClass)) && room.some((r) => r.kind === "thermostat")) out.push({ icon: Zap, tone: "heat", title: "Fenster offen → Heizung aus", text: "Richtet der Assistent ein („Aktualisieren“)", href: "#/einrichtung" });
   const lights = room.flatMap((r) => r.entities).filter((e) => e.domain === "light" && !e.meta?.hidden);
-  for (const { icon, tone, title, text, model } of [...(s.kind === "remote" ? recipesForButton(s.device.id, infos) : []), ...recipesFor(own, infos)]) {
+  for (const { icon, tone, title, text, model } of [...(s.kind === "remote" ? recipesForButton(s.device.id, infos) : []), ...recipesFor(own, infos, forecast)]) {
     const there = model.alias && infos.find((i) => i.domain === "automation" && i.name === model.alias && String(i.entity.attributes.id ?? "").startsWith(ID_PREFIX));
     if (there) out.push({ icon, tone, title, text: "Gibt es schon – dort das neue Gerät ergänzen", href: `#/automationen/bearbeiten/${encodeURIComponent(String(there.entity.attributes.id))}` });
     // Steht im Raum genau ein Licht, ist es gemeint
@@ -302,7 +303,7 @@ function DoneStep({ s, all, notes, onAgain }: { s: DeviceSuggestion; all: Device
   const { infos } = useHass();
   const tiles = s.entities.filter((e) => !e.meta?.hidden && ["light", "switch", "cover", "climate", "fan", "lock", "binary_sensor", "sensor"].includes(e.domain)).slice(0, 6);
   const room = all.filter((x) => x.device.area_id && x.device.area_id === s.device.area_id);
-  const list = ideas(s, room, infos);
+  const list = ideas(s, room, infos, useHasForecast());
   // Raumthermometer oder Thermostat dazugekommen: gleich anbieten, beide zu verbinden
   const trvs = (s.kind === "thermostat" ? [s] : s.kind === "climate_sensor" ? room : []).flatMap((x) => x.entities.filter((e) => e.domain === "climate"));
   return (

@@ -1,7 +1,9 @@
 import type { HassEntities } from "home-assistant-js-websocket";
 import { complete, describeTrigger, entitiesOf, HOME, isWait, nameOf, type Cond, type Model, type Part, type Test, type Trigger } from "./automation";
 import { isHold } from "./buttons";
+import { cheapIn, momentOf, periodAt, PRICES, priceDays, type PriceDays } from "./cheap";
 import { isDimmable } from "./dim";
+import { dayKey } from "./roomPlan";
 import type { Sample } from "./history";
 
 /* ------------------------------------------------------------------------- *
@@ -78,13 +80,18 @@ function stateAt(list: Sample[] | undefined, t: number): string | undefined {
 }
 
 /** Zeitpunkte, an denen ein Auslöser zwischen from und to anschlägt */
-function shotsOf(t: Trigger, i: number, past: Past, from: number, to: number): Shot[] {
+function shotsOf(t: Trigger, i: number, past: Past, from: number, to: number, days: PriceDays): Shot[] {
   const out: Shot[] = [];
   const add = (at: number, id?: string) => at >= from && at <= to && out.push({ t: at, i, ...(id ? { id } : {}) });
   if (t.k === "time") {
     const d = new Date(from);
     d.setHours(Number(t.at.slice(0, 2)), Number(t.at.slice(3, 5)), 0, 0);
     for (; d.getTime() <= to; d.setDate(d.getDate() + 1)) add(d.getTime());
+  } else if (t.k === "cheap") {
+    for (let a = periodAt(t, from); a <= to; a = periodAt(t, a, 1)) {
+      const x = cheapIn(t, days, a);
+      if (x.ct !== undefined) add(momentOf(t, x));
+    }
   } else if (t.k === "sun") {
     const list = past["sun.sun"] ?? [], want = t.event === "sunset" ? "below_horizon" : "above_horizon";
     list.forEach((x, k) => k && x.s === want && list[k - 1].s !== want && !offline(list[k - 1].s) && add(x.t + t.offset * MIN));
@@ -113,12 +120,12 @@ function shotsOf(t: Trigger, i: number, past: Past, from: number, to: number): S
   return out;
 }
 
-/** Wann wäre der Ablauf gelaufen, und wann hätte ihn eine Bedingung verhindert? */
-export function simulate(m: Pick<Model, "triggers" | "conditions" | "any">, past: Past, from: number, to: number): Shot[] {
+/** Wann wäre der Ablauf gelaufen, und wann hätte ihn eine Bedingung verhindert? days: Börsenpreise dieser Tage */
+export function simulate(m: Pick<Model, "triggers" | "conditions" | "any">, past: Past, from: number, to: number, days: PriceDays = {}): Shot[] {
   let last: number | undefined;
   return m.triggers
     .filter(complete)
-    .flatMap((t) => shotsOf(t, m.triggers.indexOf(t), past, from, to))
+    .flatMap((t) => shotsOf(t, m.triggers.indexOf(t), past, from, to, days))
     .sort((a, b) => a.t - b.t)
     .map((x) => {
       const stop = blockedBy(m, (key) => stateAt(past[key], x.t), x.t, last);
@@ -179,6 +186,11 @@ export function hints(m: Model, s: HassEntities): Hint[] {
       at.setHours(Number(t.at.slice(0, 2)), Number(t.at.slice(3, 5)), 0, 0);
       if (window && !holds(window, read, at.getTime())) say("triggers", i, "warn", `Liegt außerhalb von ${window.from}–${window.to} Uhr – so startet er nie.`);
     }
+    if (t.k === "cheap") {
+      if (!s[PRICES]) say("triggers", i, "warn", "Home Assistant kennt die Preise noch nicht. Einmal in der Einrichtung die Automationen aktualisieren, dann schon.");
+      else if (!priceDays(s)[dayKey(new Date())]) say("triggers", i, "warn", "Die Börsenpreise von heute fehlen gerade. Kommen sie nicht mehr, startet er so spät wie möglich.");
+      else if (window) say("triggers", i, "warn", `Läuft nur, wenn die günstigste Zeit zufällig zwischen ${window.from} und ${window.to} Uhr liegt. Stell den Zeitraum besser hier ein.`);
+    }
     if (t.k === "button" && !t.release && isHold(t.press) && m.actions.some((a) => a.k === "dim")) say("triggers", i, "info", "Der Taster meldet kein Loslassen: Jedes Halten macht eine Stufe.");
     if (t.k === "sun" && dark) {
       // Kurz vor Untergang und kurz nach Aufgang ist es hell; genau am Umschlag ist es Zufall
@@ -199,6 +211,10 @@ export function hints(m: Model, s: HassEntities): Hint[] {
     if (clash) say("conditions", i, "warn", "Widerspricht einer Bedingung darüber – so läuft er nie.");
   });
 
+  m.conditions.forEach((c, i) => {
+    if (c.k === "pause" && m.triggers.length > 0 && m.triggers.every((t) => t.k === "cheap" && c.min > t.len)) say("conditions", i, "warn", "Lass sie weg: Er läuft ohnehin nur einmal je Zeitraum, und liegt die günstigste Zeit früher als am Vortag, fiele er damit aus.");
+  });
+
   const held = m.actions.findIndex((a) => a.k === "dim" && a.hold);
   m.actions.forEach((a, i) => {
     if (!complete(a)) return;
@@ -210,6 +226,7 @@ export function hints(m: Model, s: HassEntities): Hint[] {
     if (isWait(a) && i === m.actions.length - 1 && i > 0) say("actions", i, "info", "Danach kommt kein Schritt mehr. Was soll nach dem Warten passieren?");
     if (a.k === "do" && a.service === "toggle" && m.triggers.some((t) => t.k === "state" && entitiesOf(t).some((id) => entitiesOf(a).includes(id)))) say("actions", i, "warn", "Schaltet dasselbe Gerät um, das ihn auslöst – das kann endlos hin und her gehen.");
     if (a.k === "notify" && /\[Wert\]/.test(`${a.title}${a.message}`) && !m.triggers.some((t) => t.k === "number")) say("actions", i, "info", "[Wert] braucht einen Messwert als Auslöser.");
+    if (a.k === "notify" && /\[Ende\]/.test(`${a.title}${a.message}`) && !m.triggers.some((t) => t.k === "cheap")) say("actions", i, "info", "[Ende] braucht „Günstigste Zeit“ als Auslöser.");
     if (a.k === "notify" && /\[Gerät\]/.test(`${a.title}${a.message}`) && m.triggers.length > 0 && !m.triggers.some((t) => t.k === "state" || t.k === "number")) say("actions", i, "info", `[Gerät] wird hier zu „Ein Gerät“: „${describeTrigger(m.triggers[0], s)}“ nennt keines.`);
   });
   return out;

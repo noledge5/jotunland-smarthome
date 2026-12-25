@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react";
 import { Rewind } from "lucide-react";
 import { complete, describeCond, describeTrigger, entitiesOf, nameOf, unitOf, type Model } from "../automation";
+import { pastDays } from "../cheap";
+import { useHass } from "../ha/HassContext";
 import { store } from "../ha/store";
 import { addDays, fmtClock, fmtDay } from "../history";
-import { fmtUnit } from "../format";
+import { centFactor, fmtUnit } from "../format";
 import { PAST_DAYS, usePast } from "../past";
+import { usePriceDays } from "../price";
+import { dayKey } from "../roomPlan";
 import { neededSeries, seriesOf, simulate, type Past, type Shot } from "../simulate";
 import { useMinute } from "./feedback";
 import { Card, Skeleton } from "./ui";
@@ -13,6 +17,7 @@ const times = (n: number) => (n === 1 ? "einmal" : `${n}-mal`);
 
 /** Warum ein Auslöser in der ganzen Zeit nie anschlug */
 function why(m: Model, past: Past): string | undefined {
+  if (m.triggers.every((x) => x.k === "cheap")) return undefined;
   const t = m.triggers.find((x) => complete(x) && (x.k === "state" || x.k === "number"));
   if (!t || (t.k !== "state" && t.k !== "number")) return undefined;
   const id = t.entity, list = past[seriesOf(t, id)] ?? [], who = nameOf(store.states, id);
@@ -30,11 +35,14 @@ function why(m: Model, past: Past): string | undefined {
 export function Lookback({ m }: { m: Model }) {
   useMinute();
   const known = m.triggers.filter((t) => complete(t) && t.k !== "button");
-  const keys = useMemo(() => neededSeries(m), [m]);
+  // Für die günstigste Zeit zählen die Börsenpreise von damals
+  const price = useHass().mapping["energy.price"], live = usePriceDays(), cheap = known.some((t) => t.k === "cheap");
+  const keys = useMemo(() => [...new Set([...neededSeries(m), ...(cheap && price ? [price] : [])])], [m, cheap, price]);
   const { past, from, error } = usePast(keys);
   const [day, setDay] = useState<number>();
   const to = useMemo(() => Date.now(), [past, m]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shots = useMemo(() => (past ? simulate(m, past, from, to) : undefined), [m, past, from, to]);
+  const days = useMemo(() => (cheap && past ? pastDays((price && past[price]) || [], centFactor(store.known[price ?? ""]), from, to, live) : {}), [cheap, past, price, from, to, live]);
+  const shots = useMemo(() => (past ? simulate(m, past, from, to, days) : undefined), [m, past, from, to, days]);
   if (!known.length) return null;
   const buttons = m.triggers.some((t) => t.k === "button");
   const ran = shots?.filter((x) => x.stop === undefined) ?? [], held = shots?.filter((x) => x.stop !== undefined) ?? [];
@@ -49,8 +57,9 @@ export function Lookback({ m }: { m: Model }) {
     : held.length
       ? <>Er wäre {times(held.length)} gestartet, aber {held.length > 1 ? "jedes Mal " : ""}galt nicht: <b>{blame(held)}</b>.</>
       : <>In den letzten {PAST_DAYS} Tagen wäre er <b>nicht</b> gelaufen. {past && why(m, past)}</>;
-  const days = Array.from({ length: PAST_DAYS }, (_, i) => addDays(from, i)).reverse();
-  const open = day !== undefined && days.includes(day) ? shots?.filter((x) => x.t >= day && x.t < addDays(day, 1)) : undefined;
+  const rows = Array.from({ length: PAST_DAYS }, (_, i) => addDays(from, i)).reverse();
+  const blank = cheap && past ? rows.filter((d) => !days[dayKey(new Date(d))]).length : 0;
+  const open = day !== undefined && rows.includes(day) ? shots?.filter((x) => x.t >= day && x.t < addDays(day, 1)) : undefined;
   return (
     <Card title="Rückblick" sub="So wäre es mit deinen echten Werten gewesen" icon={Rewind} tone="car" className="lookback">
       {error ? <p className="hint">Der Verlauf lässt sich gerade nicht lesen: {error}</p> : !shots ? <Skeleton h={120} /> : (
@@ -59,7 +68,7 @@ export function Lookback({ m }: { m: Model }) {
           {ran.length > 60 && <p className="hint">Das ist oft. „Höchstens alle …“ unter „Nur wenn“ oder eine längere Dauer beruhigt ihn.</p>}
           {shots.length > 0 && (
             <div className="look-days">
-              {days.map((d) => {
+              {rows.map((d) => {
                 const list = shots.filter((x) => x.t >= d && x.t < addDays(d, 1)), n = list.filter((x) => x.stop === undefined).length;
                 return (
                   <button key={d} type="button" className="look-day" aria-expanded={day === d} disabled={!list.length} onClick={() => setDay(day === d ? undefined : d)}>
@@ -86,6 +95,7 @@ export function Lookback({ m }: { m: Model }) {
             </ul>
           )}
           {buttons && <p className="hint">Tastendrücke zeichnet Home Assistant nicht auf, sie fehlen hier.</p>}
+          {blank > 0 && <p className="hint">{blank === 1 ? "Für einen der Tage" : `Für ${blank} der Tage`} hat Home Assistant keine Börsenpreise aufgezeichnet.</p>}
         </>
       )}
     </Card>

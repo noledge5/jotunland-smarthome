@@ -58,6 +58,11 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     src/buttons.ts              Taster: Geräte-Auslöser ohne Entität (device_automation/trigger/list), Mithören über
                                 subscribe_trigger. Zigbee2MQTT legt eine Taste erst beim ersten Druck an.
                                 releaseOf() sucht zum Halten das Loslassen, je Hersteller heißt es anders
+    src/cheap.ts, components/CheapFields, PriceChart   Günstigste Zeit: billigste Stunden am Stück in einem Zeitraum. Auslöser
+                                ist eine Vorlage, die ihre Preise aus sensor.jotunland_strompreise (Paket) nimmt. Die
+                                Rechnung steht als Vorlage für HA und in TypeScript für Vorschau, Karte und Rückblick:
+                                immer beide ändern. Gespeicherte Vorlagen werden Zeichen für Zeichen zurückgelesen –
+                                nach einer Änderung muss readCheap() auch die alte kennen
     src/dim.ts, components/DimFields   Dimmen am Taster: ein Ablauf mit den Auslösern halten und loslassen, mode restart –
                                 das Loslassen bricht ab. Die Rechnung steht als Vorlage für HA und in TypeScript fürs
                                 Ausprobieren: immer beide ändern. settle() stellt Halten oder Stufen nach den Tasten ein

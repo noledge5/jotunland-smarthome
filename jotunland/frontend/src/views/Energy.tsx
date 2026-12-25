@@ -6,8 +6,9 @@ import { Card, Empty, Guard } from "../components/ui";
 import { EnergyFlow } from "../components/EnergyFlow";
 import { EnergyHistory } from "../components/EnergyHistory";
 import { part } from "../components/part";
-import { PriceCard, useHasPrice } from "../components/Price";
+import { PriceCard } from "../components/Price";
 import { AcThorCard, BatteryCard, WallboxCard } from "../components/systems";
+import { useHasPrice } from "../price";
 
 const TariffSheet = part(() => import("../components/TariffSheet").then((m) => m.TariffSheet));
 

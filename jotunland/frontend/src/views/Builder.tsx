@@ -13,6 +13,7 @@ import { pressStore, refreshPresses, usePresses } from "../buttons";
 import { SENSOR_PREFIX } from "../roomSensor";
 import { draftStore, freshStore, readEdit, startDraft, writeEdit } from "../drafts";
 import { modelOf, shownRecipes } from "../recipes";
+import { useHasForecast } from "../price";
 import { liveLines, type Line } from "../live";
 import { StepSheet } from "../components/steps";
 import { stepIcon } from "../components/stepIcon";
@@ -29,8 +30,8 @@ const Back = ({ href, label }: { href: string; label: string }) => <a className=
 
 function Templates() {
   const { infos } = useHass();
-  const draft = draftStore.use();
-  const groups = useMemo(() => shownRecipes(infos), [infos]);
+  const draft = draftStore.use(), forecast = useHasForecast();
+  const groups = useMemo(() => shownRecipes(infos, forecast), [infos, forecast]);
   const row = (Icon: LucideIcon, title: string, text: string, onClick: () => void, tone?: Tone) => (
     <button key={title} type="button" className="more-link" onClick={onClick}>
       <span className="icon-disc" data-tone={tone}><Icon size={18} /></span>
@@ -63,7 +64,7 @@ function Templates() {
 /** Drei Vorschläge für die Liste, solange es noch keinen eigenen Ablauf gibt */
 export function Ideas() {
   const { infos } = useHass();
-  const list = useMemo(() => shownRecipes(infos).flatMap((g) => g.list.filter((r) => r.needs).slice(0, 1).map((r) => ({ r, tone: g.tone }))).slice(0, 3), [infos]);
+  const list = useMemo(() => shownRecipes(infos, false).flatMap((g) => g.list.filter((r) => r.needs).slice(0, 1).map((r) => ({ r, tone: g.tone }))).slice(0, 3), [infos]);
   return (
     <div className="ideas">
       {list.map(({ r, tone }) => (

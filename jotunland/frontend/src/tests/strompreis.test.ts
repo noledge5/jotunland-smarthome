@@ -4,7 +4,8 @@ import type { Bucket } from "../energy";
 import { resolveMapping, EMPTY_CONFIG } from "../config";
 import { buildInfos } from "../discovery";
 import { cents, fmtCent, fmtEuro, fmtTick, fmtUnit } from "../format";
-import { cheapest, costGroups, costsOf, levelOf, meanPrice, parseTariffs, priceOf, sumCosts, surchargeOf, tariffAt, totals, type Price, type Tariff } from "../price";
+import { cheapIn, type PriceDays } from "../cheap";
+import { costGroups, costsOf, levelOf, meanPrice, parseTariffs, priceOf, pricesOf, slotsOf, sumCosts, surchargeOf, tariffAt, totals, type Price, type Tariff } from "../price";
 
 const H = 3_600_000;
 const T0 = new Date(2026, 11, 24).getTime();
@@ -122,21 +123,42 @@ describe("Preise von heute und morgen", () => {
   /** Viertelstunden mit dem Preis je Stunde */
   const day = (cts: number[]): Price[] => cts.flatMap((ct, h) => [0, 1, 2, 3].map((q) => ({ start: T0 + (h + q / 4) * H, end: T0 + (h + (q + 1) / 4) * H, ct })));
   const list = day([30, 28, 22, 20, 21, 29, 35, 40, 38, 30, 27, 24]);
-  it("findet die günstigsten Stunden am Stück", () => {
-    expect(cheapest(list, 2, T0)).toMatchObject({ start: T0 + 3 * H, end: T0 + 5 * H, ct: 20.5 });
-    expect(cheapest(list, 1, T0)).toMatchObject({ start: T0 + 3 * H, ct: 20 });
+  /** Dieselben als ganze Tage, wie das Paket sie kennt */
+  const known = (...cts: number[][]): PriceDays => Object.fromEntries(cts.map((c, i) => [`2026-12-${24 + i}`, { seit: 0, preise: Array.from({ length: 96 }, (_, q) => (c[Math.floor(q / 4)] ?? c[c.length - 1]) * 100) }]));
+  const HEUTE = [30, 28, 22, 20, 21, 29, 35, 40, 38, 30, 27, 24, 26, 30, 32, 34, 38, 41, 40, 36, 33, 31, 30, 29], MORGEN = [25, 18, 17, 24, 30];
+  const say = (len: number, at: number, days = known(HEUTE), tariffs: Tariff[] = []) => slotsOf(len, days, tariffs, T0 + at * H).map((x) => [x.name, (x.start - T0) / H, (x.end - T0) / H, x.ct]);
+  it("findet die günstigsten Stunden am Stück: jetzt, heute noch und morgen", () => {
+    expect(say(120, 0)).toEqual([["Jetzt", 0, 2, 29], ["Heute", 3, 5, 20.5]]);
     // vorbei ist vorbei
-    expect(cheapest(list, 2, T0 + 5.5 * H)).toMatchObject({ start: T0 + 10 * H, ct: 25.5 });
+    expect(say(120, 6)).toEqual([["Jetzt", 6, 8, 37.5], ["Heute", 11, 13, 25]]);
+    expect(say(120, 20, known(HEUTE, MORGEN))).toEqual([["Jetzt", 20, 22, 32], ["Heute", 22, 24, 29.5], ["Morgen", 25, 27, 17.5]]);
+    // Heute reicht es nicht mehr, jetzt anfangen geht über Mitternacht
+    expect(say(120, 23, known(HEUTE, MORGEN))).toEqual([["Jetzt", 23, 25, 27], ["Morgen", 25, 27, 17.5]]);
   });
-  it("sagt „jetzt“, wenn Warten nichts bringt", () => {
-    const now = T0 + 3 * H + 7 * 60_000;
-    expect(cheapest(list, 1, now)?.start).toBe(now);
-    expect(cheapest(day(Array(12).fill(30)), 3, now)?.start).toBe(now);
+  it("schickt niemanden warten, wenn es nichts bringt", () => {
+    expect(say(60, 3)).toEqual([["Jetzt", 3, 4, 20]]);
+    expect(say(180, 5, known([30]))).toEqual([["Jetzt", 5, 8, 30]]);
+    // Ein halber Zehntelcent zählt nicht
+    expect(say(60, 5, known([30, 30, 30, 30, 30, 30, 29.95]))).toEqual([["Jetzt", 5, 6, 30]]);
   });
   it("rechnet nicht über das Ende der bekannten Preise hinaus", () => {
-    expect(cheapest(list, 3, T0 + 10 * H)).toBeUndefined();
+    expect(say(180, 22)).toEqual([]);
+    expect(say(60, 12, {})).toEqual([]);
     expect(meanPrice(list, T0 + 11 * H, T0 + 12.5 * H)).toBeUndefined();
     expect(meanPrice(list, T0 + 0.5 * H, T0 + 1.5 * H)).toBeCloseTo(29);
+  });
+  it("zeigt dieselben Stunden, die der Ablauf nimmt, und den Preis nach Tarif", () => {
+    const [, heute, morgen] = slotsOf(120, known(HEUTE, MORGEN), [boerse(15)], T0), z = { len: 120, from: "00:00", to: "00:00" };
+    expect(heute.start).toBe(cheapIn(z, known(HEUTE), T0).start);
+    expect(morgen.start).toBe(cheapIn(z, known(HEUTE, MORGEN), T0 + 24 * H).start);
+    expect(heute.ct).toBeCloseTo(20.5 * 1.19 + 15);
+  });
+  it("liest einen Tag aus dem Paket, auch wenn er 23 Stunden hat", () => {
+    const t = new Date(2027, 2, 28).getTime(), short = pricesOf({ "2027-03-28": { seit: 0, preise: Array(92).fill(1234) } }, t);
+    expect(short).toHaveLength(92);
+    expect(short[0]).toEqual({ start: t, end: t + H / 4, ct: 12.34 });
+    expect(short[91].end).toBe(new Date(2027, 2, 29).getTime());
+    expect(pricesOf({}, t)).toEqual([]);
   });
   it("ordnet den Preis in den Tag ein", () => {
     expect([20, 30, 40].map((ct) => levelOf(list, ct))).toEqual(["günstig", "normal", "teuer"]);

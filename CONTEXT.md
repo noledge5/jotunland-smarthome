@@ -38,6 +38,8 @@
 
 **Vergütung** – was es für eingespeisten Strom gibt.
 
+**Günstigste Zeit** – die Stunden am Stück mit dem niedrigsten Börsenpreis in einem Zeitraum, zum Beispiel zwei Stunden zwischen 20 und 6 Uhr. Karte, Baukasten und Home Assistant rechnen nach derselben Regel. Fehlen die Preise, sind es die letzten Stunden des Zeitraums.
+
 **Gespart** – was Sonne und Batterie ins Haus geliefert haben, zum Strompreis der jeweiligen Zeit. Was das Laden der Batterie aus dem Netz gekostet hat, ist abgezogen. Warmwasser zählt nicht mit: Ohne Überschuss heizt der Kessel.
 
 **Anlernen** – ein neues Gerät ins Haus aufnehmen (Zigbee koppeln oder ein entdecktes Gerät einrichten). Nur beim Anlernen bekommt ein Gerät seinen sauberen Namen samt ID; danach ändert ein Umbenennen nur noch den Namen, weil Regelungen und Auswertungen sich auf die ID beziehen.

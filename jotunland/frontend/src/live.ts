@@ -1,5 +1,6 @@
 import type { HassEntities } from "home-assistant-js-websocket";
 import { complete, entitiesOf, HOME, readingNow, type Model, type Part, type Step, type Trigger } from "./automation";
+import { momentOf, nextCheap, priceDays } from "./cheap";
 import { brightnessOf } from "./dim";
 import { fmtState, unavailable } from "./format";
 import { addDays, fmtClock, startOfDay } from "./history";
@@ -30,12 +31,19 @@ function now(x: Step, s: HassEntities): string | undefined {
 
 const DAY = 86_400_000;
 const dayWord = (t: number, at: number) => (t < addDays(startOfDay(at), 1) ? "heute" : "morgen");
-/** Nächster Start nach der Uhr oder der Sonne: „heute um 16:24 Uhr“ */
+/** Nächster Start nach Uhr, Sonne oder Strompreis: „heute um 16:24 Uhr“ */
 export function nextStart(t: Trigger, s: HassEntities, at: number): string | undefined {
   if (t.k === "time") {
     const d = new Date(at);
     d.setHours(Number(t.at.slice(0, 2)), Number(t.at.slice(3, 5)), 0, 0);
     return `wieder ${d.getTime() > at ? "heute" : "morgen"}`;
+  }
+  if (t.k === "cheap") {
+    const x = nextCheap(t, priceDays(s), at), say = (m: number) => `${dayWord(m, at)} um ${fmtClock(m)} Uhr`;
+    if (x.ct !== undefined) return say(momentOf(t, x));
+    // Die Preise für morgen stehen erst gegen 13 Uhr fest
+    if (x.from <= at) return `sobald die Preise feststehen, spätestens ${say(momentOf(t, x))}`;
+    return dayWord(x.from, at) === "heute" ? `frühestens ${say(x.from)}` : "morgen, sobald die Preise feststehen";
   }
   if (t.k !== "sun") return undefined;
   let next = Date.parse(String(s["sun.sun"]?.attributes[t.event === "sunset" ? "next_setting" : "next_rising"] ?? "")) + t.offset * 60_000;
@@ -57,7 +65,7 @@ export function liveLines(m: Model, s: HassEntities, at: number, lastRun?: numbe
       const more = x.k === "number" && entitiesOf(x)[0] !== HOME ? now(x, s)?.replace("jetzt ", "") : x.k === "pause" && m.any ? "zählt immer" : "";
       return { text: [is ? "gilt gerade" : "gilt gerade nicht", more].filter(Boolean).join(" · "), holds: is };
     }
-    return { text: part === "triggers" && (x.k === "time" || x.k === "sun") ? nextStart(x as Trigger, s, at) : now(x, s) };
+    return { text: part === "triggers" && (x.k === "time" || x.k === "sun" || x.k === "cheap") ? nextStart(x as Trigger, s, at) : now(x, s) };
   };
   return {
     triggers: m.triggers.map((x, i) => line("triggers", x, i)),

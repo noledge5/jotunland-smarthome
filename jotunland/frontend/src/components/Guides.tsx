@@ -79,6 +79,7 @@ const GUIDES: Guide[] = [
       <>In Jotunland steht danach unter <b>Energie</b> die Karte „Börsenpreis“ mit dem ganzen Tag, ab etwa 13 Uhr auch mit morgen.</>,
       <>Dort <b>Stromtarif eintragen</b>: entweder den Aufschlag aus dem Vertrag oder den Gesamtpreis, den die App deines Anbieters gerade zeigt. Das andere rechnet Jotunland aus.</>,
       <>Unter <b>Energie → Verlauf → Kosten</b> steht dann, was der Strom gekostet hat und was Sonne und Batterie gespart haben.</>,
+      <>Geräte laufen auf Wunsch von selbst, wenn der Strom am wenigsten kostet: <b>Automationen → Neu → Zur günstigsten Zeit einschalten</b>.</>,
     ],
     tips: [
       <>Zum Aufschlag gehören Netzentgelt, Abgaben und der Anbieter, zusammen und mit Mehrwertsteuer. Der Grundpreis zählt nicht mit.</>,

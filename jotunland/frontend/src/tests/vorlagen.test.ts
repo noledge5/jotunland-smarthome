@@ -46,6 +46,7 @@ function fill(m: Model): Model {
       if (y.k === "until") return { ...y, test: next(y.test) as typeof y.test };
       if (y.k === "button") return { ...y, device: "d1", press: { domain: "mqtt", type: "action", subtype: "single" } };
       if (y.k === "notify") return { ...y, message: "Hallo" };
+      if (y.k === "cheap") return { ...y, len: 120 };
       if (y.k === "do") return { ...y, entity: want ? infos.find((i) => want.includes(i.domain))!.id : "switch.wasch", service: y.service || "turn_on" };
       return { ...y, entity: infos.find((i) => want!.includes(i.deviceClass) || want!.includes(i.domain))!.id } as Step;
     };
@@ -75,17 +76,22 @@ describe("Vorlagen", () => {
     expect(ready(get("Fenster vergessen"))).toBe(true);
   });
   it("zeigen sich nur, wenn es die Geräte gibt", () => {
-    const titles = (list: EntityInfo[]) => shownRecipes(list).flatMap((g) => g.list.map((r) => r.title));
+    const titles = (list: EntityInfo[], forecast = false) => shownRecipes(list, forecast).flatMap((g) => g.list.map((r) => r.title));
     expect(titles([])).toEqual(["Taster belegen", "Erinnerung"]);
     expect(titles([info("light.lampe")])).not.toContain("Licht bei Bewegung");
     expect(titles([info("light.lampe"), info("binary_sensor.flur")])).toContain("Licht bei Bewegung");
     // Eine Leistung allein ist noch keine Steckdose
     expect(titles([info("sensor.wasch")])).not.toContain("Waschmaschine fertig");
     expect(titles([info("sensor.wasch"), info("switch.wasch")])).toContain("Waschmaschine fertig");
+    // Ohne Preise im Voraus gibt es keine günstigste Zeit, und das Auto braucht eine Wallbox
+    expect(titles(infos)).not.toContain("Strom ist günstig");
+    expect(titles([], true)).toEqual(["Taster belegen", "Erinnerung", "Zur günstigsten Zeit einschalten", "Strom ist günstig"]);
+    const box = buildInfos({ "automation.jotunland_wallbox_pv_ueberschuss": e("automation.jotunland_wallbox_pv_ueberschuss", "on") }, {} as Parameters<typeof buildInfos>[1], {});
+    expect(titles(box, true)).toContain("Auto günstig laden");
   });
   it("schlagen zum neuen Gerät Passendes vor, schon mit ihm gefüllt", () => {
     store.states = s;
-    const get = (...ids: string[]) => recipesFor(ids.map(info), infos);
+    const get = (...ids: string[]) => recipesFor(ids.map(info), infos, false);
     const motion = get("binary_sensor.flur");
     expect(motion.map((r) => r.title)).toEqual(["Licht bei Bewegung"]);
     expect(motion[0].model.triggers[0]).toEqual({ k: "state", entity: "binary_sensor.flur", to: "on", min: 0 });
@@ -95,6 +101,8 @@ describe("Vorlagen", () => {
     expect(entitiesOf(get("binary_sensor.kueche", "sensor.batterie_kueche")[0].model.triggers[0])).toEqual(["binary_sensor.bad", "binary_sensor.kueche"]);
     expect(get("binary_sensor.kueche", "sensor.batterie_kueche")).toHaveLength(1);
     expect(get("switch.wasch", "sensor.wasch").map((r) => [r.title, ready(r.model)])).toEqual([["Waschmaschine fertig", true], ["Beim Verlassen", true], ["Sonnenstrom nutzen", true]]);
+    const cheap = recipesFor([info("switch.wasch")], infos, true).at(-1)!;
+    expect([cheap.title, nextGap(cheap.model)?.text, cheap.model.actions]).toEqual(["Zur günstigsten Zeit einschalten", "Dauer wählen", [{ k: "do", entity: "switch.wasch", service: "turn_on" }]]);
   });
   it("bieten Dimmen nur an, wo es dimmbare Lampen gibt", () => {
     const dimm = e("light.dimm", "off", { friendly_name: "Leselampe", supported_color_modes: ["brightness"] });
@@ -103,7 +111,7 @@ describe("Vorlagen", () => {
     const [, dim] = recipesForButton("fern", all);
     expect(dim).toMatchObject({ title: "Dimmen mit dem Taster", tone: "sun", model: { triggers: [{ k: "button", device: "fern", press: {} }], actions: [{ k: "dim", entity: "" }] } });
     expect(nextGap(dim.model)).toEqual({ part: "triggers", i: 0, text: "Taste wählen" });
-    const lamp = (id: string) => recipesFor([all.find((i) => i.id === id)!], all).find((r) => r.title === "Dimmen mit dem Taster");
+    const lamp = (id: string) => recipesFor([all.find((i) => i.id === id)!], all, false).find((r) => r.title === "Dimmen mit dem Taster");
     expect(lamp("light.lampe")).toBeUndefined();
     expect(lamp("light.dimm")?.model.actions[0]).toEqual({ k: "dim", entity: "light.dimm", dir: "both", step: 20 });
   });

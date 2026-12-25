@@ -1,5 +1,7 @@
+import { PRICES, type PriceDays } from "../cheap";
+import { addDays } from "../history";
 import { HOLIDAY_OPTIONS, holidays } from "../holidays";
-import { BOOST, heatingAt, HOLIDAYS, holidaysOf, HOUSE_IDS, HOUSE_WEEKEND, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry, weekendIdsOf, type Span } from "../roomPlan";
+import { BOOST, dayKey, heatingAt, HOLIDAYS, holidaysOf, HOUSE_IDS, HOUSE_WEEKEND, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry, weekendIdsOf, type Span } from "../roomPlan";
 import { isDimmable } from "../dim";
 import { draftStore } from "../drafts";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
@@ -86,7 +88,10 @@ export interface DemoRegistry {
 function initialRegistry(): DemoRegistry {
   return {
     devices: DEVICES.map(({ platform: _p, entities: _e, ...d }) => ({ ...d })),
-    entities: DEVICES.flatMap((d) => d.entities.map((entity_id) => ({ entity_id, device_id: d.id, platform: d.platform, area_id: null, ...(/external_temp|sensor_select/.test(entity_id) ? { entity_category: "config" } : {}) }))),
+    entities: [
+      ...DEVICES.flatMap((d) => d.entities.map((entity_id) => ({ entity_id, device_id: d.id, platform: d.platform, area_id: null, ...(/external_temp|sensor_select/.test(entity_id) ? { entity_category: "config" } : {}) }))),
+      { entity_id: "sensor.nord_pool_ger_aktueller_preis", device_id: null, platform: "nordpool", area_id: null },
+    ],
   };
 }
 
@@ -156,6 +161,7 @@ function initialStates(): HassEntities {
     e("zone.home", 2, { friendly_name: "Zuhause", persons: ["person.alex", "person.kim"] }),
     e("weather.forecast_home", "partlycloudy", { friendly_name: "Zuhause", temperature: 9.4, temperature_unit: "°C" }),
     e("sensor.nord_pool_ger_aktueller_preis", 0.0843, { friendly_name: "Nord Pool GER Aktueller Preis", unit_of_measurement: "EUR/kWh", state_class: "measurement" }),
+    e(PRICES, "unknown", { friendly_name: "Jotunland Strompreise", device_class: "date", tage: {}, start: Date.now() / 1000 - 260_000 }),
 
     e("input_boolean.jotunland_abwesend", "off", { friendly_name: "Abwesend", icon: "mdi:airplane" }),
     e("input_boolean.jotunland_sommerbetrieb", "off", { friendly_name: "Sommerbetrieb (Pellets aus)" }),
@@ -290,6 +296,8 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     set("sensor.ac_thor_leistung", Math.round(thor));
     set("sensor.ac_thor_temperatur", Math.round((temp + thor / 60000) * 10) / 10);
     set("sensor.nord_pool_ger_aktueller_preis", sim.price);
+    const days = demoDays(Date.now()), last = Object.keys(days).at(-1)!;
+    if (states[PRICES].state !== last) set(PRICES, last, { tage: days });
     set("sun.sun", sim.day ? "above_horizon" : "below_horizon", sunAt(Date.now()));
     // Im Flur geht immer mal jemand vorbei
     const sec = (Date.now() / 1000) % 75;
@@ -404,11 +412,6 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
           areas.push(a);
           return a as T;
         }
-        case "config_entries/get":
-          return (rest.domain === "nordpool" ? [{ entry_id: "demo_nordpool", domain: "nordpool", title: "Nord Pool" }] : []) as T;
-        case "call_service":
-          if (rest.domain === "nordpool") return { response: { GER: demoPrices(String((rest.service_data as { date: string }).date)) } } as T;
-          throw new Error(`Demo kennt ${String(rest.domain)}.${String(rest.service)} nicht`);
         case "config_entries/flow/progress":
           return [{ flow_id: "demo", handler: "kiwigrid", context: { source: "zeroconf", title_placeholders: { name: "gridBox" } } }] as T;
         case "input_number/create":
@@ -650,11 +653,13 @@ function demoPrice(day: number, h: number): number {
   const ct = 8.6 + 3 * rand(n + 11) + hill(7.6, 1.6, 4.4) + hill(19.2, 2.1, 8.6) - hill(13.2, 2.9, 5 + 5 * rand(n)) - hill(3, 2.4, 1.6) + 1.1 * (rand(n + h * 4.3) - 0.5);
   return Math.round(ct * 100) / 10000;
 }
-/** Antwort von nordpool.get_prices_for_date: EUR je MWh. Der nächste Tag steht erst nach 13 Uhr fest */
-function demoPrices(date: string) {
-  const day = new Date(`${date}T00:00:00`).getTime();
-  if (day > Date.now() && (day > dayStart(Date.now()) + 1.5 * DAY_MS || new Date().getHours() < 13)) return [];
-  return Array.from({ length: 96 }, (_, i) => ({ start: new Date(day + i * 900_000).toISOString(), end: new Date(day + (i + 1) * 900_000).toISOString(), price: Math.round(demoPrice(day, i / 4) * 100_000) / 100 }));
+/** Wie sensor.jotunland_strompreise im Paket: gestern, heute und ab 13 Uhr morgen */
+function demoDays(now: number): PriceDays {
+  const today = dayStart(now), days = [-1, 0, ...(now >= today + 13 * 3_600_000 ? [1] : [])].map((k) => addDays(today, k));
+  return Object.fromEntries(days.map((day) => {
+    const n = Math.round((addDays(day, 1) - day) / 900_000);
+    return [dayKey(new Date(day)), { seit: (day - 39_600_000) / 1000, preise: Array.from({ length: n }, (_, i) => Math.round(demoPrice(day, i / 4) * 10_000)) }];
+  }));
 }
 const simAt = (t: number): Sim => {
   const day = dayStart(t);

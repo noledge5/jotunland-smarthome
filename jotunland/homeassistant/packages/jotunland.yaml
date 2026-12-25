@@ -1,4 +1,4 @@
-# jotunland-package-version: 12
+# jotunland-package-version: 13
 # =============================================================================
 #  Jotunland – Home-Assistant-Paket
 #  Helfer, Automationen und Skripte für PV-Überschussladen, Heizzeiten,
@@ -28,8 +28,9 @@
 #  sensor.anpassen_warmwasser_temperatur    | AC THOR: Speichertemperatur
 #  binary_sensor.anpassen_kessel_stoerung   | Fröling: Störung
 #  sensor.anpassen_pelletvorrat             | Fröling: Pelletvorrat (%)
+#  sensor.anpassen_strompreis               | Nord Pool: aktueller Preis – optional
 #
-#  Automationen zwischen "# jotunland-requires: <Zuordnung> …" und "# jotunland-end"
+#  Blöcke zwischen "# jotunland-requires: <Zuordnung> …" und "# jotunland-end"
 #  brauchen die genannten Geräte. Fehlt eine Zuordnung, lässt die Oberfläche den Block
 #  weg – sonst meldet HA bei jedem Start "unknown entity".
 # =============================================================================
@@ -334,6 +335,79 @@ template:
           {% set gestern = [wv, wb] if w and (g.weekday() > 4 or g.strftime('%Y-%m-%d') in tage) else [v, b] %}
           {% set jetzt = n.strftime('%H:%M:%S') %}
           {{ (gestern[0] > gestern[1] and jetzt < gestern[1]) or heute[0] == heute[1] or (heute[0] <= jetzt and (jetzt < heute[1] or heute[0] > heute[1])) }}
+
+  # Börsenpreise je Viertelstunde von gestern bis morgen. „Günstigste Zeit“ im Baukasten rechnet damit, denn die
+  # Integration „Nord Pool“ zeigt als Entität nur den Preis von jetzt. Zustand: der letzte Tag, der schon feststeht.
+  #   tage: {'2026-12-24': {'seit': <Unix-Zeit, ab wann bekannt>, 'preise': [832, 815, …]}, …}
+  # Preise in Hundertstel Cent je kWh (832 = 8,32 ct), ohne Steuern. Der nächste Tag steht gegen 13 Uhr fest.
+  # Was bekannt ist, bleibt nach einem Neustart und ohne Internet stehen.
+  # jotunland-requires: energy.price
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      # Nach einem Ausfall und kurz nach dem Start bekommt der Sensor wieder einen Wert
+      - trigger: state
+        entity_id: sensor.anpassen_strompreis
+      - trigger: time_pattern
+        minutes: /10
+        seconds: 50
+    actions:
+      - variables:
+          preis: sensor.anpassen_strompreis
+          tage: >
+            {%- set alt = state_attr('sensor.jotunland_strompreise', 'tage') -%}
+            {%- set ab = (now() - timedelta(days=1)).strftime('%Y-%m-%d') -%}
+            {{ dict((alt if alt is mapping else {}).items() | selectattr(0, 'ge', ab)) }}
+          # Ist die Börse nicht erreichbar, hat der Sensor keinen Wert – dann gar nicht erst fragen
+          fehlt: >
+            {%- set n = now() -%}
+            {%- set ns = namespace(l=[]) -%}
+            {%- if preis in integration_entities('nordpool') and has_value(preis) -%}
+              {%- for d in [0, 1, -1] if d < 1 or n >= today_at('12:45') -%}
+                {%- set tag = (n + timedelta(days=d)).strftime('%Y-%m-%d') -%}
+                {%- if tag not in tage -%}{%- set ns.l = ns.l + [tag] -%}{%- endif -%}
+              {%- endfor -%}
+            {%- endif -%}
+            {{ ns.l }}
+      - repeat:
+          for_each: "{{ fehlt }}"
+          sequence:
+            - variables:
+                antwort: {}
+            - action: nordpool.get_prices_for_date
+              continue_on_error: true
+              data:
+                config_entry: "{{ config_entry_id(preis) }}"
+                date: "{{ repeat.item }}"
+              response_variable: antwort
+            - variables:
+                # Mehrere Gebiete eingerichtet: das des Sensors. Stundenpreise gelten für vier Viertelstunden.
+                # Nur ganze Tage merken, denn wer damit rechnet, zählt die Viertelstunden ab Mitternacht.
+                tage: >
+                  {%- set ns = namespace(r=antwort.values() | list | first | default([], true), p=[]) -%}
+                  {%- for gebiet, r in antwort.items() if '_' ~ gebiet | lower ~ '_' in preis -%}{%- set ns.r = r -%}{%- endfor -%}
+                  {%- for x in ns.r if x.price is number -%}
+                    {%- set ns.p = ns.p + [(x.price * 10) | round | int] * ((as_timestamp(x.end) - as_timestamp(x.start)) / 900) | round | int -%}
+                  {%- endfor -%}
+                  {%- set tag = as_local(strptime(repeat.item, '%Y-%m-%d')) -%}
+                  {%- set morgen = as_local(strptime(repeat.item, '%Y-%m-%d') + timedelta(days=1)) -%}
+                  {%- set ganz = ns.r and as_timestamp(ns.r[0].start) == as_timestamp(tag) and ns.p | count == (as_timestamp(morgen) - as_timestamp(tag)) / 900 -%}
+                  {{ dict(dict(tage, **{repeat.item: {'seit': as_timestamp(now()) | round(0, 'ceil') | int, 'preise': ns.p}}) | dictsort) if ganz else tage }}
+    sensor:
+      - name: Jotunland Strompreise
+        unique_id: jotunland_strompreise
+        icon: mdi:cash-clock
+        device_class: date
+        # Antwortet die Börse nicht, dauert das Nachfragen bis zu einer halben Minute. Kommt der nächste Auslöser vorher,
+        # läuft er ohne Aktionen durch und kennt „tage“ nicht – dann bleibt alles, wie es war.
+        state: "{{ (tage if tage is defined else state_attr('sensor.jotunland_strompreise', 'tage') or {}) | list | last | default(none, true) }}"
+        attributes:
+          tage: "{{ tage if tage is defined else state_attr('sensor.jotunland_strompreise', 'tage') or {} }}"
+          # Wann Home Assistant zuletzt gestartet ist (Unix-Zeit): „Günstigste Zeit“ holt kurz danach nach, was ausgefallen ist
+          start: "{{ as_timestamp(now()) | int if trigger.platform == 'homeassistant' else state_attr('sensor.jotunland_strompreise', 'start') or 0 }}"
+  # jotunland-end
 
 # ------------------------------------------------------ Adapter-Skripte ----
 # Die einzigen Stellen, die Geräte direkt ansprechen. Hat deine Wallbox eine

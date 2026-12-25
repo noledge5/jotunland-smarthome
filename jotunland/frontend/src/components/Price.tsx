@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, Euro, SlidersHorizontal, TrendingDown, TrendingUp } from "lucide-react";
+import { ChevronRight, Euro, Plug, SlidersHorizontal, TrendingDown, TrendingUp } from "lucide-react";
+import { startDraft } from "../drafts";
 import { cents, fmtCent, fmtEuro, fmtKwh, fmtNum, fmtTick } from "../format";
 import { useEntity, useHass } from "../ha/HassContext";
-import { addDays, fmtClock, useToday } from "../history";
-import { cheapest, costGroups, costsOf, levelOf, meanPrice, priceOf, sumCosts, tariffAt, totals, usePrices, useTariffs } from "../price";
+import { addDays, useToday } from "../history";
+import { costGroups, costsOf, levelOf, meanPrice, priceOf, slotsOf, sumCosts, tariffAt, totals, useHasForecast, useHasPrice, usePriceDays, usePrices, useTariffs } from "../price";
 import type { EnergyHistory } from "../energy";
-import { BarChart, Legend, TimeChart } from "./charts";
+import { BarChart, Legend } from "./charts";
 import { useMinute } from "./feedback";
+import { PriceChart, spanText, until } from "./PriceChart";
 import { Badge, Card, Segments, Skeleton, Stat } from "./ui";
 
 const HOUR = 3_600_000;
@@ -18,16 +20,6 @@ const TariffRow = ({ onOpen }: { onOpen: () => void }) => (
 /* --------------------------------------------------------- Strompreis jetzt ---- */
 
 const LENGTHS = [1, 2, 3, 5];
-const clock = (t: number) => fmtClock(t).replace(/^0(?=\d)/, "").replace(":00", "");
-/** Ende einer Zeit: 22–24 Uhr, nicht 22–0 Uhr */
-const until = (t: number) => clock(t).replace(/^0$/, "24");
-
-/** Zeigt die Seite die Karte „Strompreis“? Bei festem Preis gibt es nichts abzuwarten */
-export function useHasPrice(): boolean {
-  const { mapping } = useHass();
-  const { tariffs } = useTariffs();
-  return !!mapping["energy.price"] && tariffAt(tariffs, Date.now())?.art !== "fest";
-}
 
 /** Was die kWh gerade kostet, wie es heute und morgen weitergeht und wann es am günstigsten ist */
 export function PriceCard({ onTariff }: { onTariff: () => void }) {
@@ -35,25 +27,14 @@ export function PriceCard({ onTariff }: { onTariff: () => void }) {
   const spot = cents(useEntity("energy.price"));
   const today = useToday(), tomorrow = addDays(today, 1);
   useMinute();
-  const spots = usePrices();
+  const spots = usePrices(), days = usePriceDays(), forecast = useHasForecast();
   const [length, setLength] = useState("2");
   const list = useMemo(() => totals(spots, tariffs), [spots, tariffs]);
   const now = Date.now(), tariff = tariffAt(tariffs, now), price = tariff ? priceOf(tariff, spot) : spot;
 
-  const day = list.filter((p) => p.start < tomorrow), two = list.length > day.length, to = two ? addDays(today, 2) : tomorrow;
+  const day = list.filter((p) => p.start < tomorrow), two = list.length > day.length;
   const level = price === undefined ? undefined : levelOf(day, price), mean = meanPrice(list, today, tomorrow);
-  const hours = Number(length), here = meanPrice(list, now, now + hours * HOUR);
-  const best = cheapest(list, hours, now, tomorrow), next = two ? cheapest(list, hours, tomorrow) : undefined;
-  const starts = [
-    here !== undefined && { name: "Jetzt", time: `bis ${until(now + hours * HOUR)} Uhr`, ct: here },
-    best && best.start > now && { name: "Heute", time: `${clock(best.start)}–${until(best.end)} Uhr`, ct: best.ct },
-    next && { name: "Morgen", time: `${clock(next.start)}–${until(next.end)} Uhr`, ct: next.ct },
-  ].filter((x) => !!x);
-  const low = Math.min(...starts.map((x) => x.ct));
-  const ticks = (two ? [0, 6, 12, 18, 24, 30, 36, 42] : [0, 6, 12, 18, 24]).map((h) => {
-    const d = addDays(today, Math.floor(h / 24)), t = new Date(d).setHours(h % 24);
-    return { t, label: h !== 24 ? String(h % 24) : two ? new Date(d).toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "") : "24 Uhr" };
-  });
+  const len = Number(length) * 60, slots = slotsOf(len, days, tariffs, now), low = Math.min(...slots.map((x) => x.ct));
   return (
     <Card
       title={tariff ? "Strompreis" : "Börsenpreis"} icon={Euro} tone="grid"
@@ -64,12 +45,7 @@ export function PriceCard({ onTariff }: { onTariff: () => void }) {
         {mean !== undefined && <Stat label="Heute im Schnitt" value={fmtCent(mean)} />}
       </div>
       {list.length > 0 && (
-        <TimeChart
-          label={`Strompreis ${two ? "heute und morgen" : "heute"}`} height={170} from={today} to={to} unit="ct" ticks={3} now={now} xTicks={ticks}
-          bands={[best && best.start > now ? best : undefined, next].filter((x) => !!x)}
-          series={[{ key: "preis", label: "je kWh", color: "var(--grid)", step: true, points: [...list.map((p) => ({ t: p.start, v: p.ct })), { t: list[list.length - 1].end, v: list[list.length - 1].ct }] }]}
-          format={fmtCent} tick={fmtTick}
-        />
+        <PriceChart height={170} list={list} bands={slots.flatMap(({ name, start, end }) => (name === "Jetzt" ? [] : [{ id: name === "Heute" ? 0 : 1, start, end }]))} />
       )}
       {list.some((p) => p.start > now) && (
         <div className="cheap">
@@ -78,12 +54,17 @@ export function PriceCard({ onTariff }: { onTariff: () => void }) {
             <Segments label="Wie lange?" value={length} onChange={setLength} options={LENGTHS.map((h) => ({ value: String(h), label: `${h} Std.` }))} />
           </div>
           <ul>
-            {starts.map((x) => (
-              <li key={x.name} data-best={x.ct === low || undefined}><span>{x.name}</span><b>{x.time}</b><span>{fmtCent(x.ct)}</span></li>
+            {slots.map((x) => (
+              <li key={x.name} data-best={x.ct === low || undefined}><span>{x.name}</span><b>{x.name === "Jetzt" ? `bis ${until(x.end)}` : spanText(x)}</b><span>{fmtCent(x.ct)}</span></li>
             ))}
           </ul>
           {!two && <p className="hint">Die Preise für morgen kommen gegen 13 Uhr.</p>}
         </div>
+      )}
+      {forecast && (
+        <button type="button" className="fine-row" onClick={() => startDraft({ triggers: [{ k: "cheap", len, from: "00:00", to: "00:00" }], actions: [{ k: "do", entity: "", service: "" }] }, { lead: true })}>
+          <Plug size={16} /> Gerät zur günstigsten Zeit einschalten <ChevronRight size={16} className="chev" />
+        </button>
       )}
       {loaded && !tariff ? (
         <div className="note">

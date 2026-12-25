@@ -50,6 +50,20 @@ gespart haben.
 - Gerechnet wird mit den Leistungswerten der Anlage, nicht mit dem Stromzähler, und ohne Grundpreis. Es gilt die Rechnung
   des Anbieters.
 
+## Sonnenvorhersage
+
+**Energie → Sonnenvorhersage** zeigt, wie viel Strom heute und morgen vom Dach kommt und wann davon etwas übrig bleibt.
+„Übrig“ heißt: Das Haus braucht es nicht, und die Batterie ist schon voll.
+
+- Sie braucht PV-Leistung, Netzleistung und eine Wettervorhersage mit Stundenwerten. Die bringt Home Assistant mit
+  (**Met.no**), eine Anmeldung ist nicht nötig. Danach einmal Einrichtung → „Aktualisieren“.
+- Jotunland lernt aus den letzten drei Wochen, was die Anlage je Uhrzeit bei Sonne und bei Wolken liefert, und aus den
+  letzten zwei Wochen, was das Haus braucht. Ausrichtung und Größe der Module musst du nicht eintragen. Eine neue Anlage
+  braucht ein paar Tage.
+- Alle drei Stunden rechnet Home Assistant neu. **Wie gut war die Vorhersage?** vergleicht die letzten Tage mit dem, was
+  wirklich kam.
+- Es ist eine Vorhersage: Schnee auf den Modulen oder Nebel, den der Wetterbericht nicht kennt, sieht sie nicht kommen.
+
 ## Eigene Abläufe
 
 **Automationen → Neu**: eine Vorlage antippen oder leer anfangen. Ein Ablauf besteht aus *Wenn* (Auslöser),
@@ -68,7 +82,12 @@ gespart haben.
     Speichern bereitet der Baukasten auf Wunsch auch das Ausschalten danach vor.
   - Fehlen die Preise, startet er so spät wie möglich im Zeitraum, damit nichts ausfällt. War Home Assistant gerade aus,
     holt er den Start zwei Minuten nach dem Hochfahren nach.
-  - Scheint die Sonne vorher, muss er nicht warten: zusätzlich „PV-Überschuss“ als Auslöser wählen, es genügt eines.
+  - **Eigenen Strom einrechnen:** Ist laut Sonnenvorhersage Strom übrig, kostet er nur, was du sonst fürs Einspeisen
+    bekämst. Sag dazu, wie viel das Gerät im Mittel braucht. Reicht die Sonne nur für einen Teil, zählt der Rest zum
+    Preis aus dem Netz.
+  - Die Zeit steht fest, sobald der Zeitraum beginnt. Kommt die Sonne dann doch nicht, läuft das Gerät mit Netzstrom.
+  - Kommt die Sonne überraschend früher, muss er nicht warten: zusätzlich „PV-Überschuss“ als Auslöser wählen, es genügt
+    eines.
 - Unter **Letzte Läufe** steht, wann er lief und woran es lag, wenn nicht.
 - Abläufe aus dem Editor von Home Assistant öffnet der Baukasten nur, wenn er sie vollständig darstellen kann.
 

@@ -11,6 +11,7 @@ Sprache im Projekt: Deutsch (Oberfläche, Kommentare, Commit-Nachrichten).
 | Hausbatterie: 2 × Enphase Encharge (10 kWh) | HA-Integration „Enphase Envoy“ | Leistung je Einheit `sensor.encharge_<sn>_leistung`, **+ = Entladen**. Summe als Vorlage `sensor.battery_power` (in `jotunland/haus/ac_thor.yaml`). Der Envoy-„Verbrauch“ ist nur PV + Netz und sieht die Batterie nicht → Überschuss immer mit Netz **und** Batterie rechnen. Envoy-Werte kommen nur ~1×/Minute. Die Energiezähler (Bezug/Einspeisung über Lebensdauer) zählen **je Phase** – der Stromzähler saldiert über alle Phasen, Envoy-Bezug und -Einspeisung liegen daher beide zu hoch. Speichermodus „backup“ mit Netzladung (am 25.09.2026 kurz auf Eigenverbrauch, auf Wunsch zurück). **1KOMMA5° Heartbeat ist aktiv** (dynamischer Tarif, lädt günstig aus dem Netz) – Speichermodus und Netzladen gehören Heartbeat, HA fasst sie nicht an |
 | eProWallbox Move (Free2move eSolutions, Art.-Nr. F2ME.EPROSE01CXX) | OCPP 1.6J – HACS „OCPP“ (lbbrhzn/ocpp); die Wallbox verbindet sich selbst zu `ws://<HA-IP>:9000/<Name>` | **Keine lokale Web-API**, kein eingebauter Zähler (Leistung nur geschätzt oder über externen Zähler). Modbus RTU nur per Kabel. OCPP-Backend in der eSolutions-App (Bluetooth) auf „Andere“ stellen – danach geht die Cloud-Steuerung der App nicht mehr, Bluetooth schon. Das Paket war ursprünglich für go-e gebaut (`geraete.mjs` erkennt go-e weiterhin) |
 | Strompreis | HA-Integration „Nord Pool“ | `sensor.nord_pool_ger_aktueller_preis` in EUR/kWh, ohne Steuern, alle 15 Minuten neu. Den ganzen Tag gibt die Aktion `nordpool.get_prices_for_date` (EUR/MWh), morgen ab etwa 13 Uhr |
+| Wettervorhersage | HA-Integration „Met.no“ | `weather.forecast_home`, Stundenwerte mit `cloud_coverage` (%). Daraus und aus den Langzeitwerten der Anlage rechnet `sensor.jotunland_sonne` (Paket) die Sonnenvorhersage |
 | Kiwigrid gridBox | noch offen | Energiemanager, im Heimnetz gefunden – Rolle im Haus klären |
 | my-PV AC THOR 9s (steuert Heizstab/„Tubratherm“ für Warmwasser) | Modbus TCP, geregelt von `jotunland/haus/ac_thor.yaml` (→ `/config/packages/ac_thor.yaml`) | Register 1000 schreibt den Sollwert (W), gelesen = Ist-Leistung; fährt ~60 W/s. Nur **eine** Modbus-Verbindung gleichzeitig (HA hält sie). Watchdog 60 s. Rohdaten auch per `http://<IP>/data.jsn` (Temperaturen in Zehntel-Grad). Vorrang: Haus → Batterie → Auto → Warmwasser. **Fühler `temp1` misst 10–20 K zu wenig** (Messwert 60 °C ≈ real 79 °C, steigt nach dem Heizen noch nach) → Abschaltung nach Messwert über `input_number.ac_thor_max_temp_messwert` (60 °C, 5 K Hysterese), gilt auch im Handbetrieb |
 | Fröling Pelletkessel | noch offen – Fröling Connect (Cloud) oder Modbus | Warmwasser-Anforderung ist im Paket nur als Meldung umgesetzt (`script.jotunland_pellet_anfordern`) |
@@ -52,6 +53,8 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
     src/simulate.ts, past.ts    Rückblick: spielt das Modell auf dem echten Verlauf durch. live.ts sagt, was gerade gilt
     components/steps, fields, EntityPicker, Threshold, Lookback, Runs, Sortable   Blätter und Bausteine des Baukastens
     src/backButton.ts           Zurück-Taste schließt Blätter Schritt für Schritt
+    src/scroll.ts               merkt die Stelle je Seite. useRest(): Karten unter dem ersten Bildschirm erst nach dem ersten
+                                Bild zeichnen – lange Seiten stehen sonst auf langsamen Handys spürbar später da
     src/zigbee.ts               Anlernen über Zigbee2MQTT (MQTT-Integration von HA), Name, Raum und IDs
     src/views/Builder, NewDevice; components/steps   Seiten dazu; gespeichert wird über den Add-on-Server
                                 (/jotunland/automation/<id> → automations.yaml, ID-Präfix jotunland_eigen_)
@@ -63,6 +66,10 @@ jotunland/                      Home-Assistant-Add-on (Ingress)
                                 Rechnung steht als Vorlage für HA und in TypeScript für Vorschau, Karte und Rückblick:
                                 immer beide ändern. Gespeicherte Vorlagen werden Zeichen für Zeichen zurückgelesen –
                                 nach einer Änderung muss readCheap() auch die alte kennen
+    src/sun.ts, components/Sun  Sonnenvorhersage: sensor.jotunland_sonne (Paket) rechnet aus Bewölkung und gelernten
+                                Messwerten, was heute und morgen kommt und übrig bleibt; hier wird sie nur gelesen und
+                                mit der Wirklichkeit verglichen. In cheap.ts mischt sunShare()/mixed() eigenen Strom in
+                                den Preis – auch das steht als Vorlage und in TypeScript: immer beide ändern
     src/dim.ts, components/DimFields   Dimmen am Taster: ein Ablauf mit den Auslösern halten und loslassen, mode restart –
                                 das Loslassen bricht ab. Die Rechnung steht als Vorlage für HA und in TypeScript fürs
                                 Ausprobieren: immer beide ändern. settle() stellt Halten oder Stufen nach den Tasten ein

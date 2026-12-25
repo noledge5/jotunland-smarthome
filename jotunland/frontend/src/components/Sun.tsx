@@ -10,7 +10,7 @@ import { useHasForecast } from "../price";
 import { compareDays, hourly, kwhFrom, spareTime, sunHours, useHours, useMadeToday, useSunCost, useSunStatus, wholeDayKwh, type SunHour } from "../sun";
 import { Legend, TimeChart, type Series } from "./charts";
 import { useMinute } from "./feedback";
-import { dayTicks, spanText } from "./PriceChart";
+import { dayTicks, spanText, until } from "./PriceChart";
 import { Card, Skeleton, Stat } from "./ui";
 
 const HOUR = 3_600_000;
@@ -53,7 +53,7 @@ function Outlook() {
     const real = hourly(made ?? []), end = made?.at(-1), at = Math.max(minute, end?.end ?? 0), both = [...first, ...second];
     // Die gemessene Linie reicht bis jetzt und keinen Schritt weiter
     const line = [...real.map((h) => ({ t: (h.start + h.end) / 2, v: h.w as number | undefined })), { t: at, v: end?.pv }, { t: at + 60_000, v: undefined }];
-    return [{ ...LEFT, points: from(middle(both, "left"), minute) }, { ...EXPECTED, points: middle(both, "w") }, ...(end ? [{ ...MADE, points: line }] : [])];
+    return [{ ...EXPECTED, points: middle(both, "w") }, { ...LEFT, points: from(middle(both, "left"), minute) }, ...(end ? [{ ...MADE, points: line }] : [])];
   }, [first, second, made, minute]);
   // Kommt die Wettervorhersage länger nicht, wird die Vorhersage alt
   const last = states && outlookOf({ [SUN]: states }).suns.at(-1), old = last && now - last.ab * 1000 > 7 * HOUR ? last.ab * 1000 : undefined;
@@ -73,7 +73,7 @@ function Outlook() {
         <div className="cheap">
           <p className="helper-label">Voraussichtlich übrig</p>
           <ul className="cheap-rows">
-            {spare.map(({ name, x }) => <li key={name} data-off={!x || undefined}><span>{name}</span><b>{x ? spanText(x) : "nichts"}</b><span>{x && fmtKwh(x.kwh)}</span></li>)}
+            {spare.map(({ name, x }) => <li key={name} data-off={!x || undefined}><span>{name}</span><b>{!x ? "nichts" : x.start > now ? spanText(x) : `bis ${until(x.end)}`}</b><span>{x && fmtKwh(x.kwh)}</span></li>)}
           </ul>
         </div>
       ) : <p className="hint">Bis morgen Abend bleibt voraussichtlich nichts übrig: Haus und Batterie brauchen allen Sonnenstrom selbst.</p>}
@@ -107,12 +107,14 @@ function Review() {
       {days && (
         <>
           {days.length > 0 && (
-            <table>
-              <thead><tr><th>Tag</th><th>Am Abend davor erwartet</th><th>Erzeugt</th></tr></thead>
-              <tbody>{days.map((d) => <tr key={d.day}><th>{fmtDay(d.day)}</th><td>{fmtKwh(d.expected)}</td><td>{fmtKwh(d.made)}</td></tr>)}</tbody>
-            </table>
+            <div className="table-scroll scroll-x">
+              <table>
+                <thead><tr><th>Tag</th><th>Erwartet</th><th>Erzeugt</th></tr></thead>
+                <tbody>{days.map((d) => <tr key={d.day}><th>{fmtDay(d.day)}</th><td>{fmtKwh(d.expected)}</td><td>{fmtKwh(d.made)}</td></tr>)}</tbody>
+              </table>
+            </div>
           )}
-          <p className="hint">{!days.length ? "Für die letzten Tage fehlen die Messwerte." : `${isFinite(off) ? `Im Mittel lag sie ${Math.round(off * 100)} % daneben. ` : ""}Tagsüber rechnet Jotunland alle drei Stunden neu, dann wird sie genauer.`}</p>
+          <p className="hint">{!days.length ? "Für die letzten Tage fehlen die Messwerte." : `„Erwartet“ ist die Vorhersage vom Abend davor. ${isFinite(off) ? `Im Mittel lag sie ${Math.round(off * 100)} % daneben. ` : ""}Tagsüber rechnet Jotunland alle drei Stunden neu, dann wird sie genauer.`}</p>
         </>
       )}
     </details>

@@ -199,7 +199,7 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
           <time>{new Date(cursor).toLocaleString("de-DE", to - from > 90_000_000 ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" })}</time>
           {series.map((s) => {
             const v = valueAt(s, cursor);
-            return <TipRow key={s.key} color={s.color} value={v === undefined ? "–" : format(v)} label={s.label} />;
+            return v !== undefined && <TipRow key={s.key} color={s.color} value={format(v)} label={s.label} />;
           })}
         </Tip>
       )}

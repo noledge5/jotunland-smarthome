@@ -14,6 +14,7 @@ import { SENSOR_PREFIX } from "../roomSensor";
 import { draftStore, freshStore, readEdit, startDraft, writeEdit } from "../drafts";
 import { modelOf, shownRecipes } from "../recipes";
 import { useHasForecast } from "../price";
+import { useSunCost } from "../sun";
 import { liveLines, type Line } from "../live";
 import { StepSheet } from "../components/steps";
 import { stepIcon } from "../components/stepIcon";
@@ -30,7 +31,7 @@ const Back = ({ href, label }: { href: string; label: string }) => <a className=
 
 function Templates() {
   const { infos } = useHass();
-  const draft = draftStore.use(), forecast = useHasForecast();
+  const draft = draftStore.use(), forecast = useHasForecast(), sun = useSunCost();
   const groups = useMemo(() => shownRecipes(infos, forecast), [infos, forecast]);
   const row = (Icon: LucideIcon, title: string, text: string, onClick: () => void, tone?: Tone) => (
     <button key={title} type="button" className="more-link" onClick={onClick}>
@@ -51,7 +52,7 @@ function Templates() {
           <section key={g.group}>
             <h2 className="section-title">{g.group}</h2>
             <nav className="card list-card" aria-label={g.group}>
-              {g.list.map((r) => row(r.icon, r.title, r.text, () => startDraft(modelOf(r, infos), { lead: true }), g.tone))}
+              {g.list.map((r) => row(r.icon, r.title, r.text, () => startDraft(modelOf(r, infos, sun), { lead: true }), g.tone))}
             </nav>
           </section>
         ))}

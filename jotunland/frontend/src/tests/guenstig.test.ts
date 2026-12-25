@@ -1,24 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import { build, CHARGE_MODE, counterpart, describeStop, describeTrigger, missing, parse, previewText, suggestAlias, type Model, type Trigger } from "../automation";
-import { cheapGuard, cheapIn, isCheapGuard, nextCheap, pastDays, periodAt, PRICES, spanOf, type Cheap, type PriceDays } from "../cheap";
+import { cheapGuard, cheapIn, isCheapGuard, nextCheap, pastDays, periodAt, PRICES, spanOf, type Cheap, type Outlook, type PriceDays } from "../cheap";
 import { resultOf } from "../components/Runs";
 import { liveLines, nextStart } from "../live";
 import { hints, simulate } from "../simulate";
+import { ALL_DAY, NIGHT, preise, T, tage } from "./preise";
 
-const T = (text: string) => new Date(text).getTime();
-/** Ausgedachte Preise eines Tages. Dieselben hat Home Assistant für ERGEBNISSE bekommen. */
-function preise(day: string): number[] {
-  const a = new Date(`${day}T00:00`), n = Math.round((new Date(a.getFullYear(), a.getMonth(), a.getDate() + 1).getTime() - a.getTime()) / 900_000);
-  return Array.from({ length: n }, (_, i) => Math.round(900 + 500 * Math.sin(i / 9 + a.getDate()) + 220 * Math.cos(i / 3.3)));
-}
-/** „2026-12-25 ab 2026-12-24T13:03“: erst ab da bekannt */
-const tage = (...list: string[]): PriceDays =>
-  Object.fromEntries(list.map((x) => {
-    const [day, seit] = x.split(" ab ");
-    return [day, { seit: T(seit ?? `${day}T00:00`) / 1000 - (seit ? 0 : 39_600), preise: preise(day) }];
-  }));
-const ALL_DAY = { from: "00:00", to: "00:00" }, NIGHT = { from: "20:00", to: "06:00" };
+/** Ohne Sonne, die prüft sonne.test.ts */
+const nur = (days: PriceDays): Outlook => ({ days, suns: [] });
 
 /** Moment, Auslöser, bekannte Tage → Beginn und Ende, ausgerechnet von Home Assistant 2026.2 mit der Vorlage aus cheapTrigger() */
 const ERGEBNISSE: [string, Cheap, string[], string, string][] = [
@@ -45,17 +35,17 @@ const ERGEBNISSE: [string, Cheap, string[], string, string][] = [
 describe("Günstigste Stunden", () => {
   it("sind dieselben wie in Home Assistant", () => {
     for (const [now, z, days, start, end] of ERGEBNISSE) {
-      const x = cheapIn(z, tage(...days), periodAt(z, T(now) - (z.end ? Math.min(z.len, 60) * 60_000 : 0)));
+      const x = cheapIn(z, nur(tage(...days)), periodAt(z, T(now) - (z.end ? Math.min(z.len, 60) * 60_000 : 0)));
       expect({ now, start: x.start, end: x.end }).toEqual({ now, start: T(start), end: T(end) });
     }
   });
   it("fangen früher an, wenn Warten fast nichts bringt", () => {
     const flat = (cts: number[]): PriceDays => ({ "2026-12-24": { seit: 0, preise: Array.from({ length: 96 }, (_, i) => cts[Math.floor(i / 32)]) } });
-    const at = (cts: number[]) => new Date(cheapIn({ len: 60, ...ALL_DAY }, flat(cts), T("2026-12-24T00:00")).start).getHours();
+    const at = (cts: number[]) => new Date(cheapIn({ len: 60, ...ALL_DAY }, nur(flat(cts)), T("2026-12-24T00:00")).start).getHours();
     expect([at([900, 900, 900]), at([900, 891, 890]), at([900, 889, 885]), at([900, 895, 700])]).toEqual([0, 0, 8, 16]);
   });
   it("kommen je Zeitraum einmal: danach erst wieder im nächsten", () => {
-    const days = tage("2026-12-24", "2026-12-25"), z: Cheap = { len: 120, ...ALL_DAY };
+    const days = nur(tage("2026-12-24", "2026-12-25")), z: Cheap = { len: 120, ...ALL_DAY };
     const next = (now: string, x = z) => new Date(nextCheap(x, days, T(now)).start).toISOString();
     const today = next("2026-12-24T09:00"), tomorrow = next("2026-12-24T12:00");
     expect(today).toBe("2026-12-24T11:00:00.000Z");
@@ -64,8 +54,8 @@ describe("Günstigste Stunden", () => {
     expect(next("2026-12-24T13:00", { ...z, end: true })).toBe(today);
     expect(next("2026-12-24T14:00", { ...z, end: true })).toBe(tomorrow);
     // Ohne Preise bleibt ct weg
-    expect(nextCheap(z, tage("2026-12-24"), T("2026-12-24T20:00"))).toMatchObject({ from: T("2026-12-25T00:00"), start: T("2026-12-25T22:00") });
-    expect(nextCheap(z, tage("2026-12-24"), T("2026-12-24T20:00")).ct).toBeUndefined();
+    expect(nextCheap(z, nur(tage("2026-12-24")), T("2026-12-24T20:00"))).toMatchObject({ from: T("2026-12-25T00:00"), start: T("2026-12-25T22:00") });
+    expect(nextCheap(z, nur(tage("2026-12-24")), T("2026-12-24T20:00")).ct).toBeUndefined();
   });
   it("misst den Zeitraum über Mitternacht", () => {
     expect([spanOf(NIGHT), spanOf(ALL_DAY), spanOf({ from: "06:00", to: "06:00" }), spanOf({ from: "08:00", to: "09:30" })]).toEqual([600, 1440, 1440, 90]);
@@ -178,15 +168,15 @@ describe("Günstigste Zeit im Baukasten", () => {
     const days = pastDays(list, 100, from, to, tage("2026-12-24", "2026-12-25"));
     expect(Object.keys(days)).toEqual(["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]);
     expect(days["2026-12-22"].preise).toEqual(preise("2026-12-22"));
-    const shots = simulate(model(), {}, from, to, days).map((x) => x.t);
+    const shots = simulate(model(), {}, from, to, nur(days)).map((x) => x.t);
     expect(shots).toHaveLength(4);
     expect(shots[3]).toBe(T("2026-12-24T12:00"));
     // Endet erst um 14 Uhr
-    expect(simulate(model({ triggers: [cheap({ end: true })] }), {}, from, to, days)).toHaveLength(3);
+    expect(simulate(model({ triggers: [cheap({ end: true })] }), {}, from, to, nur(days))).toHaveLength(3);
     // Kurz weg überbrückt, einen halben Tag nicht: Dann fehlt der Tag
     const gap = (a: string, b: string) => pastDays(list.flatMap((x) => (x.t < T(a) || x.t >= T(b) ? [x] : x.t < T(a) + 900_000 ? [{ t: x.t, s: "unavailable" }] : [])), 100, from, to, {});
     expect(Object.keys(gap("2026-12-22T10:00", "2026-12-22T11:00"))).toEqual(["2026-12-21", "2026-12-22", "2026-12-23"]);
     expect(Object.keys(gap("2026-12-22T10:00", "2026-12-22T18:00"))).toEqual(["2026-12-21", "2026-12-23"]);
-    expect(simulate(model(), {}, from, to, {})).toEqual([]);
+    expect(simulate(model(), {}, from, to)).toEqual([]);
   });
 });

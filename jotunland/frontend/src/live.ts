@@ -1,6 +1,6 @@
 import type { HassEntities } from "home-assistant-js-websocket";
 import { complete, entitiesOf, HOME, readingNow, type Model, type Part, type Step, type Trigger } from "./automation";
-import { momentOf, nextCheap, priceDays } from "./cheap";
+import { momentOf, nextCheap, outlookOf } from "./cheap";
 import { brightnessOf } from "./dim";
 import { fmtState, unavailable } from "./format";
 import { addDays, fmtClock, startOfDay } from "./history";
@@ -39,8 +39,9 @@ export function nextStart(t: Trigger, s: HassEntities, at: number): string | und
     return `wieder ${d.getTime() > at ? "heute" : "morgen"}`;
   }
   if (t.k === "cheap") {
-    const x = nextCheap(t, priceDays(s), at), say = (m: number) => `${dayWord(m, at)} um ${fmtClock(m)} Uhr`;
-    if (x.ct !== undefined) return say(momentOf(t, x));
+    const x = nextCheap(t, outlookOf(s), at), say = (m: number) => `${dayWord(m, at)} um ${fmtClock(m)} Uhr`;
+    // Bis der Zeitraum beginnt, kommt noch eine genauere Sonnenvorhersage
+    if (x.ct !== undefined) return `${x.sun !== undefined && x.from > at ? "voraussichtlich " : ""}${say(momentOf(t, x))}`;
     // Die Preise für morgen stehen erst gegen 13 Uhr fest
     if (x.from <= at) return `sobald die Preise feststehen, spätestens ${say(momentOf(t, x))}`;
     return dayWord(x.from, at) === "heute" ? `frühestens ${say(x.from)}` : "morgen, sobald die Preise feststehen";

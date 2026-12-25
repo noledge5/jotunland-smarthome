@@ -2,7 +2,7 @@ import type { HassEntities, HassEntity } from "home-assistant-js-websocket";
 import { fmtNum, fmtState, fmtUnit, name, quoted } from "./format";
 import { deviceNames } from "./ha/store";
 import { longOf, oppositeOf, PRESS_KEYS, pressKey, pressLabel, releaseOf, shortOf, wayOf, type Press } from "./buttons";
-import { CHEAP_END, cheapGuard, cheapTrigger, isCheapGuard, nextCheap, priceDays, readCheap, SHORTEST, spanOf, wholeDay, type Cheap } from "./cheap";
+import { CHEAP_END, cheapGuard, cheapTrigger, isCheapGuard, nextCheap, outlookOf, readCheap, SHORTEST, spanOf, wholeDay, type Cheap } from "./cheap";
 import { buildDim, isDimmable, PACE, readDim, same, STAIR } from "./dim";
 
 /* ------------------------------------------------------------------------- *
@@ -225,7 +225,7 @@ export function describeTrigger(t: Trigger, s: HassEntities, brief?: boolean): s
     }
     case "cheap": {
       const when = t.end ? "Nach der günstigsten Zeit" : "Zur günstigsten Zeit";
-      return brief ? when : gap ? `${when}: ${gap}` : `${when} (${minutes(t.len)}${wholeDay(t) ? "" : ` zwischen ${t.from} und ${t.to} Uhr`})`;
+      return brief ? when : gap ? `${when}: ${gap}` : `${when}${t.sun ? " mit Sonne" : ""} (${minutes(t.len)}${wholeDay(t) ? "" : ` zwischen ${t.from} und ${t.to} Uhr`})`;
     }
     case "button": {
       if (!t.device) return gap;
@@ -319,7 +319,9 @@ export function missing(x: Step): string {
     case "time":
       if ("at" in x) return CLOCK.test(x.at) ? "" : "Uhrzeit eingeben";
       return !CLOCK.test(x.from) || !CLOCK.test(x.to) ? "Uhrzeiten eingeben" : x.from === x.to ? "Zwei verschiedene Uhrzeiten wählen" : "";
-    case "cheap": return !(x.len >= SHORTEST) ? x.len ? "Dauer länger wählen" : "Dauer wählen" : !CLOCK.test(x.from) || !CLOCK.test(x.to) ? "Uhrzeiten eingeben" : x.len <= spanOf(x) ? "" : wholeDay(x) ? "Kürzere Dauer wählen" : "Zeitraum länger wählen";
+    case "cheap":
+      if (x.sun && !(x.sun.watt > 0)) return "Verbrauch eingeben";
+      return !(x.len >= SHORTEST) ? x.len ? "Dauer länger wählen" : "Dauer wählen" : !CLOCK.test(x.from) || !CLOCK.test(x.to) ? "Uhrzeiten eingeben" : x.len <= spanOf(x) ? "" : wholeDay(x) ? "Kürzere Dauer wählen" : "Zeitraum länger wählen";
     case "button": return !x.device ? "Taster wählen" : x.press.type ? "" : "Taste wählen";
     case "days": return x.days.length ? "" : "Tage wählen";
     case "notify": return x.message.trim() ? "" : "Text der Meldung eingeben";
@@ -408,7 +410,7 @@ export function previewText(text: string, m: Pick<Model, "triggers">, s: HassEnt
       case "[Gerät]": return id ? nameOf(s, id) : "Ein Gerät";
       case "[Wert]": return id ? readingNow(s, id) : "";
       case "[Uhrzeit]": return clock(Date.now());
-      case "[Ende]": return cheap && complete(cheap) ? clock(nextCheap(cheap, priceDays(s), Date.now()).end) : "";
+      case "[Ende]": return cheap && complete(cheap) ? clock(nextCheap(cheap, outlookOf(s), Date.now()).end) : "";
       default: return readingNow(s, h.slice(1, -1));
     }
   };
@@ -848,8 +850,10 @@ export function counterpart(m: Model, s: HassEntities = {}, known: Record<string
   // Läuft das Gerät, verbraucht es den Überschuss selbst – aus also erst, wenn fast nichts mehr übrig ist
   else if (t.k === "number") back = { ...t, op: t.op === "above" ? "below" : "above", value: t.entity === SURPLUS ? 100 : t.value };
   else if (t.k === "sun") back = { k: "sun", event: t.event === "sunset" ? "sunrise" : "sunset", offset: 0 };
-  else if (t.k === "cheap") back = { k: t.k, len: t.len, from: t.from, to: t.to, ...(t.end ? {} : { end: true }) };
-  else if (t.k === "time") back = { k: "time", at: `${String((Number(t.at.slice(0, 2)) + 2) % 24).padStart(2, "0")}:${t.at.slice(3)}` };
+  else if (t.k === "cheap") {
+    const { end, ...rest } = t;
+    back = end ? rest : { ...rest, end: true };
+  } else if (t.k === "time") back = { k: "time", at: `${String((Number(t.at.slice(0, 2)) + 2) % 24).padStart(2, "0")}:${t.at.slice(3)}` };
   else return null;
   // Wer inzwischen von Hand umgestellt hat, behält das
   const mode: Cond[] = a.k === "do" && a.entity === CHARGE_MODE ? [{ k: "state", entity: CHARGE_MODE, to: FLIP_CHARGE[String(a.value)] }] : [];

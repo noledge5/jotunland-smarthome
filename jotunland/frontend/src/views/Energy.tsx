@@ -7,6 +7,7 @@ import { EnergyFlow } from "../components/EnergyFlow";
 import { EnergyHistory } from "../components/EnergyHistory";
 import { part } from "../components/part";
 import { PriceCard } from "../components/Price";
+import { SunCard } from "../components/Sun";
 import { AcThorCard, BatteryCard, WallboxCard } from "../components/systems";
 import { useHasPrice } from "../price";
 
@@ -35,6 +36,7 @@ export function Energy() {
           </div>
           <div>
             <Guard name="Der Verlauf"><EnergyHistory onTariff={openTariff} /></Guard>
+            <Guard name="Sonnenvorhersage"><SunCard /></Guard>
             {price && battery}
           </div>
         </div>

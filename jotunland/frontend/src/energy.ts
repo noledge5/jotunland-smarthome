@@ -128,6 +128,8 @@ export interface Bucket {
   consumption?: number;
   /** davon Warmwasser (AC THOR) */
   thor?: number;
+  /** davon Auto */
+  wallbox?: number;
   /** Börsenpreis, ct/kWh ohne Mehrwertsteuer */
   price?: number;
 }
@@ -165,7 +167,8 @@ export function byDay(buckets: Bucket[], from: number, to: number): { day: numbe
 }
 
 type StatRow = { start: number; end: number; mean?: number | null };
-type Slot = "pv" | "grid" | "battery" | "soc" | "consumption" | "thor" | "price";
+const SLOTS = { pv: "energy.pv_power", grid: "energy.grid", battery: "energy.battery_power", soc: "energy.battery_soc", consumption: "energy.consumption", thor: "acthor.power", wallbox: "wallbox.power", price: "energy.price" };
+type Slot = keyof typeof SLOTS;
 
 export function mergeStats(rows: Partial<Record<Slot, StatRow[]>>): Bucket[] {
   const map = new Map<number, Bucket>();
@@ -184,6 +187,26 @@ export function mergeStats(rows: Partial<Record<Slot, StatRow[]>>): Bucket[] {
   }
   return out;
 }
+
+/** Mittelwerte aus der Statistik. ids: zu jedem Wert seine Entität, siehe slotIds() */
+export async function loadBuckets(ws: <T>(msg: Record<string, unknown>) => Promise<T>, ids: Partial<Record<Slot, string>>, period: "5minute" | "hour", from: number, to: number): Promise<Bucket[]> {
+  const list = Object.entries(ids) as [Slot, string][];
+  const res = await ws<Record<string, StatRow[]>>({
+    type: "recorder/statistics_during_period",
+    start_time: new Date(from).toISOString(),
+    end_time: new Date(Math.min(to, Date.now())).toISOString(),
+    statistic_ids: list.map(([, id]) => id),
+    period,
+    types: ["mean"],
+    units: { power: "W" },
+  });
+  return mergeStats(Object.fromEntries(list.map(([slot, id]) => {
+    const rows = res[id] ?? [], factor = slot === "price" ? centFactor(store.known[id]) : 1;
+    return [slot, factor === 1 ? rows : rows.map((r) => ({ ...r, mean: r.mean == null ? r.mean : r.mean * factor }))];
+  })));
+}
+/** Welche Entitäten diese Werte messen */
+export const slotIds = (mapping: Mapping, slots: Slot[]): Partial<Record<Slot, string>> => Object.fromEntries(slots.flatMap((s) => (mapping[SLOTS[s]] ? [[s, mapping[SLOTS[s]]]] : [])));
 
 export type Range = "tag" | "woche" | "monat";
 
@@ -207,7 +230,6 @@ export interface EnergyHistory {
   lead: Bucket[];
 }
 const LEAD_DAYS = 2;
-const SLOTS: [Slot, string][] = [["pv", "energy.pv_power"], ["grid", "energy.grid"], ["battery", "energy.battery_power"], ["soc", "energy.battery_soc"], ["consumption", "energy.consumption"], ["thor", "acthor.power"], ["price", "energy.price"]];
 
 /**
  * Energieverlauf aus der Statistik von Home Assistant (5-Minuten- bzw. Stundenmittel).
@@ -216,37 +238,22 @@ const SLOTS: [Slot, string][] = [["pv", "energy.pv_power"], ["grid", "energy.gri
 export function useEnergyHistory(range: Range, offset: number, today: number) {
   const { ws, mapping, status, ready } = useHass();
   const { from, to } = rangeOf(range, offset, today);
-  const key = SLOTS.map(([, slot]) => mapping[slot]).join();
+  const key = JSON.stringify(slotIds(mapping, ["pv", "grid", "battery", "soc", "consumption", "thor", "price"]));
   const [data, setData] = useState<EnergyHistory>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const request = useRef(0);
 
   const load = useCallback(async () => {
-    const ids = key.split(",");
-    const slots = SLOTS.map(([slot], i) => [slot, ids[i]] as const).filter(([, id]) => id);
-    if (status !== "connected" || !ready || !slots.some(([slot]) => slot === "pv")) return;
+    const ids = JSON.parse(key) as ReturnType<typeof slotIds>;
+    if (status !== "connected" || !ready || !ids.pv) return;
     const req = ++request.current;
     setLoading(true);
-    const fetchPeriod = async (period: "5minute" | "hour", a: number, b: number) => {
-      const res = await ws<Record<string, StatRow[]>>({
-        type: "recorder/statistics_during_period",
-        start_time: new Date(a).toISOString(),
-        end_time: new Date(Math.min(b, Date.now())).toISOString(),
-        statistic_ids: slots.map(([, id]) => id),
-        period,
-        types: ["mean"],
-        units: { power: "W" },
-      });
-      return mergeStats(Object.fromEntries(slots.map(([slot, id]) => {
-        const rows = res[id] ?? [], factor = slot === "price" ? centFactor(store.known[id]) : 1;
-        return [slot, factor === 1 ? rows : rows.map((r) => ({ ...r, mean: r.mean == null ? r.mean : r.mean * factor }))];
-      })));
-    };
+    const fetchPeriod = (period: "5minute" | "hour", a: number, b: number) => loadBuckets(ws, ids, period, a, b);
     try {
       let [buckets, lead] = await Promise.all([
         fetchPeriod(range === "tag" ? "5minute" : "hour", from, to),
-        slots.some(([slot]) => slot === "battery") ? fetchPeriod("hour", addDays(from, -LEAD_DAYS), from) : [],
+        ids.battery ? fetchPeriod("hour", addDays(from, -LEAD_DAYS), from) : [],
       ]);
       // 5-Minuten-Werte hebt HA nur begrenzt auf → was davor fehlt, kommt aus Stundenwerten
       const first = buckets.find((b) => b.pv !== undefined || b.grid !== undefined)?.start ?? to;

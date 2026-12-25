@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
 import { Rewind } from "lucide-react";
 import { complete, describeCond, describeTrigger, entitiesOf, nameOf, unitOf, type Model } from "../automation";
-import { pastDays } from "../cheap";
+import { pastDays, type Outlook } from "../cheap";
 import { useHass } from "../ha/HassContext";
 import { store } from "../ha/store";
 import { addDays, fmtClock, fmtDay } from "../history";
 import { centFactor, fmtUnit } from "../format";
 import { PAST_DAYS, usePast } from "../past";
-import { usePriceDays } from "../price";
+import { useOutlook } from "../price";
 import { dayKey } from "../roomPlan";
 import { neededSeries, seriesOf, simulate, type Past, type Shot } from "../simulate";
+import { pastPlans, useHours } from "../sun";
 import { useMinute } from "./feedback";
 import { Card, Skeleton } from "./ui";
 
@@ -36,13 +37,18 @@ export function Lookback({ m }: { m: Model }) {
   useMinute();
   const known = m.triggers.filter((t) => complete(t) && t.k !== "button");
   // Für die günstigste Zeit zählen die Börsenpreise von damals
-  const price = useHass().mapping["energy.price"], live = usePriceDays(), cheap = known.some((t) => t.k === "cheap");
+  const price = useHass().mapping["energy.price"], live = useOutlook(), cheap = known.some((t) => t.k === "cheap"), sun = known.some((t) => t.k === "cheap" && t.sun);
   const keys = useMemo(() => [...new Set([...neededSeries(m), ...(cheap && price ? [price] : [])])], [m, cheap, price]);
   const { past, from, error } = usePast(keys);
+  // … und der Sonnenstrom, der übrig war. Die Vorhersagen von damals hebt niemand auf
+  const hours = useHours(sun, from, ["pv", "grid", "battery", "thor", "wallbox"]);
   const [day, setDay] = useState<number>();
   const to = useMemo(() => Date.now(), [past, m]); // eslint-disable-line react-hooks/exhaustive-deps
-  const days = useMemo(() => (cheap && past ? pastDays((price && past[price]) || [], centFactor(store.known[price ?? ""]), from, to, live) : {}), [cheap, past, price, from, to, live]);
-  const shots = useMemo(() => (past ? simulate(m, past, from, to, days) : undefined), [m, past, from, to, days]);
+  const outlook = useMemo((): Outlook | undefined => {
+    if (!past || (sun && !hours)) return undefined;
+    return { days: cheap ? pastDays((price && past[price]) || [], centFactor(store.known[price ?? ""]), from, to, live.days) : {}, suns: sun ? pastPlans(hours!, from, to, live.suns) : [] };
+  }, [past, cheap, sun, hours, price, from, to, live]);
+  const shots = useMemo(() => (past && outlook ? simulate(m, past, from, to, outlook) : undefined), [m, past, from, to, outlook]);
   if (!known.length) return null;
   const buttons = m.triggers.some((t) => t.k === "button");
   const ran = shots?.filter((x) => x.stop === undefined) ?? [], held = shots?.filter((x) => x.stop !== undefined) ?? [];
@@ -58,7 +64,7 @@ export function Lookback({ m }: { m: Model }) {
       ? <>Er wäre {times(held.length)} gestartet, aber {held.length > 1 ? "jedes Mal " : ""}galt nicht: <b>{blame(held)}</b>.</>
       : <>In den letzten {PAST_DAYS} Tagen wäre er <b>nicht</b> gelaufen. {past && why(m, past)}</>;
   const rows = Array.from({ length: PAST_DAYS }, (_, i) => addDays(from, i)).reverse();
-  const blank = cheap && past ? rows.filter((d) => !days[dayKey(new Date(d))]).length : 0;
+  const blank = cheap && outlook ? rows.filter((d) => !outlook.days[dayKey(new Date(d))]).length : 0;
   const open = day !== undefined && rows.includes(day) ? shots?.filter((x) => x.t >= day && x.t < addDays(day, 1)) : undefined;
   return (
     <Card title="Rückblick" sub="So wäre es mit deinen echten Werten gewesen" icon={Rewind} tone="car" className="lookback">
@@ -95,6 +101,7 @@ export function Lookback({ m }: { m: Model }) {
             </ul>
           )}
           {buttons && <p className="hint">Tastendrücke zeichnet Home Assistant nicht auf, sie fehlen hier.</p>}
+          {sun && !!hours?.length && <p className="hint">Für die Sonne zählt hier, was an diesen Tagen wirklich übrig war. Im Betrieb zählt die Vorhersage.</p>}
           {blank > 0 && <p className="hint">{blank === 1 ? "Für einen der Tage" : `Für ${blank} der Tage`} hat Home Assistant keine Börsenpreise aufgezeichnet.</p>}
         </>
       )}

@@ -1,4 +1,4 @@
-# jotunland-package-version: 13
+# jotunland-package-version: 14
 # =============================================================================
 #  Jotunland – Home-Assistant-Paket
 #  Helfer, Automationen und Skripte für PV-Überschussladen, Heizzeiten,
@@ -29,6 +29,7 @@
 #  binary_sensor.anpassen_kessel_stoerung   | Fröling: Störung
 #  sensor.anpassen_pelletvorrat             | Fröling: Pelletvorrat (%)
 #  sensor.anpassen_strompreis               | Nord Pool: aktueller Preis – optional
+#  weather.anpassen_wetter                  | Wettervorhersage mit Stundenwerten – optional
 #
 #  Blöcke zwischen "# jotunland-requires: <Zuordnung> …" und "# jotunland-end"
 #  brauchen die genannten Geräte. Fehlt eine Zuordnung, lässt die Oberfläche den Block
@@ -407,6 +408,223 @@ template:
           tage: "{{ tage if tage is defined else state_attr('sensor.jotunland_strompreise', 'tage') or {} }}"
           # Wann Home Assistant zuletzt gestartet ist (Unix-Zeit): „Günstigste Zeit“ holt kurz danach nach, was ausgefallen ist
           start: "{{ as_timestamp(now()) | int if trigger.platform == 'homeassistant' else state_attr('sensor.jotunland_strompreise', 'start') or 0 }}"
+  # jotunland-end
+
+  # Sonnenvorhersage: Wie viel Strom die Anlage heute und morgen liefert und wie viel davon übrig bleibt. „Günstigste Zeit“
+  # im Baukasten rechnet damit. Sie entsteht hier im Haus: aus der Bewölkung der Wettervorhersage und aus dem, was die Anlage
+  # in den letzten drei Wochen geliefert hat (Langzeitwerte). Größe, Ausrichtung und Schatten stecken darin schon drin.
+  #   Zustand: erwarteter Ertrag heute in kWh
+  #   pv: {'2026-12-24': [0, …, 1250, …], …} – erwartete Leistung in W je Stunde ab Mitternacht, heute und morgen
+  #   fassungen: [{'ab': <Unix-Zeit>, 'tag': <Mitternacht>, 'uebrig': [W je Stunde, heute und morgen]}, …] – alle drei Stunden neu.
+  #     Übrig ist, was Haus und Batterie nicht brauchen. Ältere Fassungen bleiben gut einen Tag stehen: Hat ein Zeitraum
+  #     begonnen, gilt für ihn die Vorhersage von da, sonst wanderte der Startzeitpunkt noch.
+  #   vorab: {'2026-12-24': 14.7, …} – was am Abend davor für den Tag erwartet war (kWh), letzte Woche bis heute
+  #   gelernt: was die Anlage aus der Sonne macht, was das Haus je Stunde braucht, wie viel die Batterie am Tag aufnimmt
+  # jotunland-requires: energy.pv_power energy.grid weather.forecast
+  - sensor:
+      # Die Langzeitwerte davon zeigen, was „bewölkt“ bei dieser Wettervorhersage für die Anlage heißt
+      - name: Jotunland Bewoelkung
+        unique_id: jotunland_bewoelkung
+        icon: mdi:weather-partly-cloudy
+        unit_of_measurement: "%"
+        state_class: measurement
+        availability: "{{ has_value('weather.anpassen_wetter') }}"
+        state: >
+          {% set c = state_attr('weather.anpassen_wetter', 'cloud_coverage') %}
+          {{ c | round | int if c is number else {'sunny': 0, 'clear-night': 0, 'partlycloudy': 50, 'windy': 50}.get(states('weather.anpassen_wetter'), 100) }}
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: /10
+        seconds: 40
+    actions:
+      - variables:
+          wetter: weather.anpassen_wetter
+          pv: sensor.anpassen_pv_leistung
+          netz: sensor.anpassen_netz
+          batterie: sensor.anpassen_batterie_leistung
+          auto: sensor.anpassen_wallbox_leistung
+          wasser: sensor.anpassen_warmwasser_leistung
+          gelernt: "{{ state_attr('sensor.jotunland_sonne', 'gelernt') }}"
+          leistung: "{{ state_attr('sensor.jotunland_sonne', 'pv') or {} }}"
+          fassungen: "{{ state_attr('sensor.jotunland_sonne', 'fassungen') or [] }}"
+          vorab: >
+            {%- set d, l = now().strftime('%Y-%m-%d'), state_attr('sensor.jotunland_sonne', 'vorab') or {} -%}
+            {%- set gestern = fassungen | selectattr('ab', 'lt', as_timestamp(today_at('00:00'))) | list -%}
+            {{ dict(l, **{d: (leistung[d] | sum / 1000) | round(1)}) if d not in l and gestern and leistung.get(d) else l }}
+          vorhersage: {}
+          statistik: {}
+          # Um 2:50, 5:50 … 23:50 Uhr. War Home Assistant da aus oder die Wettervorhersage nicht erreichbar: beim nächsten Mal
+          faellig: >
+            {%- set j = now() + timedelta(minutes=10) -%}
+            {{ has_value(wetter) and (not fassungen or fassungen[-1].ab < as_timestamp(j.replace(hour=j.hour // 3 * 3, minute=0, second=0, microsecond=0)) - 600) }}
+      - if: "{{ faellig }}"
+        then:
+          - action: weather.get_forecasts
+            continue_on_error: true
+            data:
+              entity_id: "{{ wetter }}"
+              type: hourly
+            response_variable: vorhersage
+          # Gelernt wird einmal am Tag
+          - if: "{{ not gelernt or gelernt.am != now().strftime('%Y-%m-%d') }}"
+            then:
+              - action: recorder.get_statistics
+                continue_on_error: true
+                data:
+                  start_time: "{{ (utcnow() - timedelta(days=21)).strftime('%Y-%m-%d 00:00:00+00:00') }}"
+                  statistic_ids: "{{ [pv, netz, batterie, auto, wasser, 'sensor.jotunland_bewoelkung'] }}"
+                  period: hour
+                  types: mean
+                  units:
+                    power: W
+                response_variable: statistik
+          - variables:
+              # Stunden zählen ab hier: Mitternacht UTC vor drei Wochen
+              beginn: "{{ as_timestamp((utcnow() - timedelta(days=21)).replace(hour=0, minute=0, second=0, microsecond=0)) | int }}"
+              tag: "{{ as_timestamp(today_at('00:00')) | int }}"
+              morgen: "{{ as_timestamp(today_at('00:00') + timedelta(days=1)) | int }}"
+              ende: "{{ as_timestamp(today_at('00:00') + timedelta(days=2)) | int }}"
+          - variables:
+              # Was die Sonne bei klarem Himmel auf den Boden bringt, W/m² je Stunde (Formel von Haurwitz)
+              klar: >
+                {%- set b, l = state_attr('zone.home', 'latitude') * pi / 180, state_attr('zone.home', 'longitude') -%}
+                {%- set ns = namespace(l=[]) -%}
+                {%- for i in range((ende - beginn) // 3600) -%}
+                  {%- set u = as_datetime(beginn + i * 3600 + 1800) -%}
+                  {%- set n = u.strftime('%j') | int -%}
+                  {%- set d, x = -0.4091 * cos(2 * pi * (n + 10) / 365.25), 2 * pi * (n - 81) / 364 -%}
+                  {%- set w = (u.hour + u.minute / 60 + l / 15 + (9.87 * sin(2 * x) - 7.53 * cos(x) - 1.5 * sin(x)) / 60 - 12) * pi / 12 -%}
+                  {%- set h = sin(b) * sin(d) + cos(b) * cos(d) * cos(w) -%}
+                  {%- set ns.l = ns.l + [(1098 * h * e ** (-0.057 / h)) | round | int if h > 0.02 else 0] -%}
+                {%- endfor -%}
+                {{ ns.l }}
+              # Kommen keine Langzeitwerte oder zu wenige, bleibt das Gelernte vom letzten Mal
+              gelernt: >
+                {%- set st = statistik.get('statistics') or {} -%}
+                {%- set ns = namespace(w=[], p=[], s=[], hell=[], r=[], b=[], x=[], wolken=[], last=[], lad=[], haus=[], akku=0) -%}
+                {%- for id in [pv, netz, batterie, auto, wasser, 'sensor.jotunland_bewoelkung'] -%}
+                  {%- set l = st.get(id, []) | selectattr('mean', 'number') | list -%}
+                  {%- set ns.w = ns.w + [dict(zip(l | map(attribute='start') | map('as_timestamp'), l | map(attribute='mean')))] -%}
+                {%- endfor -%}
+                {%- set p, n, a, c, w, g = ns.w -%}
+                {#- Je Stunde, was die Anlage an den drei besten Tagen aus der Sonne gemacht hat. trueb: was auch bei dicken Wolken kommt -#}
+                {%- for h in range(24) -%}
+                  {%- set ns.s = [] -%}
+                  {%- for i in range(h, 528, 24) if p.get(beginn + i * 3600) is number and klar[i] > 30 -%}
+                    {%- set q = p[beginn + i * 3600] / klar[i] -%}
+                    {%- set ns.s = ns.s + [q] -%}
+                    {%- if klar[i] > 80 -%}{%- set ns.r = ns.r + [q] -%}{%- endif -%}
+                  {%- endfor -%}
+                  {%- set ns.hell = ns.hell + [((ns.s | sort)[-3:] | sum / 3) if ns.s | count > 4 else 0] -%}
+                {%- endfor -%}
+                {%- if ns.r | count < 30 -%}
+                  {{ gelernt }}
+                {%- else -%}
+                  {%- set trueb = (ns.r | sort)[(ns.r | count / 10) | int] -%}
+                  {#- Was dazwischen liegt, hängt an den Wolken: anfangs nach Kasten und Czeplak, mit der Zeit nach den eigenen Werten -#}
+                  {%- for i in range(528) if p.get(beginn + i * 3600) is number and klar[i] > 80 -%}
+                    {%- set t, hell = beginn + i * 3600, ns.hell[i % 24] -%}
+                    {%- set u = [trueb, hell] | min -%}
+                    {%- set ns.b = ns.b + [(hell - u) * klar[i]] -%}
+                    {%- if g.get(t) is number -%}
+                      {%- set ns.x = ns.x + [[[30, 60, 85, 97] | select('le', g[t]) | list | count, p[t] - u * klar[i], (hell - u) * klar[i]]] -%}
+                    {%- endif -%}
+                  {%- endfor -%}
+                  {%- set v = 8 * (ns.b | select('gt', 0) | list or [1]) | median -%}
+                  {%- for m in [15, 45, 75, 92, 100] -%}
+                    {%- set x = ns.x | selectattr(0, 'eq', loop.index0) | list -%}
+                    {%- set oben, unten = v * (1 - (m / 100) ** 3.4) + x | map(attribute=1) | sum, v + x | map(attribute=2) | sum -%}
+                    {%- set ns.wolken = ns.wolken + [([0, [1, oben / unten] | min] | max) | round(3)] -%}
+                  {%- endfor -%}
+                  {#- Das Haus: der mittlere Tag der letzten zwei Wochen. Die Batterie: der Tag, an dem sie am meisten Sonne geladen hat -#}
+                  {%- for d in range(15) -%}
+                    {%- set m = as_timestamp(today_at('00:00') - timedelta(days=d)) | int -%}
+                    {%- for h in range(24) -%}
+                      {%- set t = m + h * 3600 -%}
+                      {%- set l = [0, p[t] + n[t] + a.get(t, 0) - c.get(t, 0) - w.get(t, 0)] | max if p.get(t) is number and n.get(t) is number else none -%}
+                      {%- set ns.last = ns.last + [l] -%}
+                      {%- set ns.lad = ns.lad + [[0, [p[t] - l, -a.get(t, 0)] | min] | max if l is number else 0] -%}
+                    {%- endfor -%}
+                    {%- set ns.akku = [ns.akku, ns.lad[-24:] | sum] | max -%}
+                  {%- endfor -%}
+                  {%- for h in range(24) -%}
+                    {%- set l = ns.last[h::24] | select('number') | list -%}
+                    {%- set ns.haus = ns.haus + [l | median | round | int if l else 400] -%}
+                  {%- endfor -%}
+                  {{ {'am': now().strftime('%Y-%m-%d'), 'hell': ns.hell | map('round', 3) | list, 'trueb': trueb | round(3), 'max': p.values() | max | round | int,
+                      'wolken': ns.wolken, 'haus': ns.haus, 'akku': ns.akku | round | int} }}
+                {%- endif -%}
+          - variables:
+              # Erwartete Leistung je Stunde, heute und morgen. Was heute schon vorbei ist, bleibt, wie es vorhergesagt war
+              kommt: >
+                {%- set l = (vorhersage.get(wetter) or {}).get('forecast') or [] -%}
+                {%- set ns = namespace(d={}, a=none, l=[]) -%}
+                {%- if l and gelernt -%}
+                  {%- set m, w = [15, 45, 75, 92, 100], gelernt.wolken -%}
+                  {%- for x in l -%}
+                    {%- set c = x.cloud_coverage if x.cloud_coverage is number else {'sunny': 0, 'clear-night': 0, 'partlycloudy': 50, 'windy': 50}.get(x.condition, 100) -%}
+                    {%- set j = m | select('lt', c) | list | count -%}
+                    {%- set y = w[0] if j == 0 else w[j - 1] + (w[j] - w[j - 1]) * (c - m[j - 1]) / (m[j] - m[j - 1]) if j < 5 else w[4] -%}
+                    {%- set ns.d = dict(ns.d, **{(as_timestamp(x.datetime) // 3600 * 3600) | int | string: y}) -%}
+                  {%- endfor -%}
+                  {%- set ns.a = ns.d.values() | first -%}
+                  {%- set alt = leistung.get(now().strftime('%Y-%m-%d')) or [] -%}
+                  {%- for t in range(tag, ende, 3600) -%}
+                    {%- set ns.a = ns.d.get(t | string, ns.a) -%}
+                    {%- if t + 3600 <= as_timestamp(now()) and loop.index0 < alt | count -%}
+                      {%- set ns.l = ns.l + [alt[loop.index0]] -%}
+                    {%- else -%}
+                      {%- set i = (t - beginn) // 3600 -%}
+                      {%- set hell = gelernt.hell[i % 24] -%}
+                      {%- set u = [gelernt.trueb, hell] | min -%}
+                      {%- set y = klar[i] * (u + (hell - u) * (ns.a + ns.d.get((t + 3600) | string, ns.a)) / 2) -%}
+                      {%- set ns.l = ns.l + [[y, gelernt.max * 1.05] | min | round | int] -%}
+                    {%- endif -%}
+                  {%- endfor -%}
+                {%- endif -%}
+                {{ ns.l }}
+          - if: "{{ kommt | count > 0 }}"
+            then:
+              - variables:
+                  # Übrig: erst das Haus, dann die Batterie, bis sie so viel hat wie an ihrem besten Tag
+                  fassungen: >
+                    {%- set ns = namespace(l=[], platz=0) -%}
+                    {%- for y in kommt -%}
+                      {%- set t = tag + loop.index0 * 3600 -%}
+                      {%- if t in [tag, morgen] -%}{%- set ns.platz = gelernt.akku -%}{%- endif -%}
+                      {%- set o = [0, y - gelernt.haus[(t | as_datetime | as_local).hour]] | max -%}
+                      {%- set r = [ns.platz, o] | min -%}
+                      {%- set ns.platz = ns.platz - r -%}
+                      {%- set ns.l = ns.l + [o - r] -%}
+                    {%- endfor -%}
+                    {#- Ein Zeitraum dauert bis zu 24 Stunden. Gebraucht wird jede Fassung, die in dieser Zeit einmal die neueste war -#}
+                    {%- set n = as_timestamp(now()) -%}
+                    {{ (fassungen | selectattr('ab', 'le', n - 93600) | list)[-1:] + fassungen | selectattr('ab', 'gt', n - 93600) | list + [{'ab': n | round(0, 'ceil') | int, 'tag': tag, 'uebrig': ns.l}] }}
+                  leistung: >
+                    {%- set h = (morgen - tag) // 3600 -%}
+                    {{ dict(leistung, **{now().strftime('%Y-%m-%d'): kommt[:h], (now() + timedelta(days=1)).strftime('%Y-%m-%d'): kommt[h:]}) }}
+    sensor:
+      - name: Jotunland Sonne
+        unique_id: jotunland_sonne
+        icon: mdi:solar-power-variant
+        device_class: energy
+        unit_of_measurement: kWh
+        state: >
+          {% set l = (leistung if leistung is defined else state_attr('sensor.jotunland_sonne', 'pv') or {}).get(now().strftime('%Y-%m-%d')) %}
+          {{ (l | sum / 1000) | round(1) if l else none }}
+        attributes:
+          pv: >
+            {%- set l = leistung if leistung is defined else state_attr('sensor.jotunland_sonne', 'pv') or {} -%}
+            {{ dict(l.items() | selectattr(0, 'ge', now().strftime('%Y-%m-%d'))) }}
+          fassungen: "{{ fassungen if fassungen is defined else state_attr('sensor.jotunland_sonne', 'fassungen') or [] }}"
+          vorab: >
+            {%- set l = vorab if vorab is defined else state_attr('sensor.jotunland_sonne', 'vorab') or {} -%}
+            {{ dict(l.items() | selectattr(0, 'ge', (now() - timedelta(days=7)).strftime('%Y-%m-%d'))) }}
+          gelernt: "{{ gelernt if gelernt is defined else state_attr('sensor.jotunland_sonne', 'gelernt') }}"
   # jotunland-end
 
 # ------------------------------------------------------ Adapter-Skripte ----

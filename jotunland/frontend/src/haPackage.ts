@@ -21,6 +21,7 @@ export const PLACEHOLDERS: Record<string, string> = {
   "binary_sensor.anpassen_kessel_stoerung": "pellet.error",
   "sensor.anpassen_pelletvorrat": "pellet.pellet_stock",
   "sensor.anpassen_strompreis": "energy.price",
+  "weather.anpassen_wetter": "weather.forecast",
 };
 
 /** Pro Fensterkontakt eine Automation aus dem Blueprint – alle Thermostate im selben Raum. */

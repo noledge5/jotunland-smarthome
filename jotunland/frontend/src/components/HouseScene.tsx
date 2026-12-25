@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import type { HassEntities } from "home-assistant-js-websocket";
 import { useHass } from "../ha/HassContext";
 import { store, useStates } from "../ha/store";
+import { weatherId } from "../discovery";
 import type { Moment } from "../lapse";
 import { awake, festive, moonPhase, planPanes, sceneOf, seasonOf, skyAt, type Scene, type Sky } from "../scene";
 import { useMinute } from "./feedback";
@@ -26,7 +27,7 @@ const same = (a: Scene, b: Scene) => JSON.stringify(a) === JSON.stringify(b);
 export function useScene() {
   const { mapping, rooms, infos } = useHass();
   const plan = useMemo(() => planPanes(rooms, infos), [rooms, infos]);
-  const weather = useMemo(() => infos.find((i) => i.domain === "weather")?.id, [infos]);
+  const weather = useMemo(() => weatherId(mapping, infos), [mapping, infos]);
   return useCallback((s: HassEntities) => sceneOf(s, mapping, plan, weather), [mapping, plan, weather]);
 }
 

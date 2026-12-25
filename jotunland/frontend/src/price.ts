@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { cheapIn, PRICES, type PriceDays } from "./cheap";
+import { cheapIn, leftAt, mixed, outlookOf, PRICES, sunShare, type Cheap, type Outlook, type PriceDays, type SunPlan } from "./cheap";
 import { flows, type Bucket } from "./energy";
 import { centFactor } from "./format";
 import { useHass } from "./ha/HassContext";
@@ -60,6 +60,13 @@ export const priceOf = (t: Tariff | undefined, spot?: number): number | undefine
 export function livePrice(tariffs: Tariff[], spot?: number): number | undefined {
   const t = tariffAt(tariffs, Date.now());
   return t?.art === "boerse" ? priceOf(t, spot) : undefined;
+}
+/** Übliche Werte, solange der Tarif nicht eingetragen ist: Aufschlag und Vergütung */
+const USUAL = { ct: 17, einspeisung: 8 };
+/** Was eine kWh vom eigenen Dach kostet, nämlich die entgangene Vergütung. known: steht so im Tarif */
+export function ownPrice(tariffs: Tariff[], t: number): { ct: number; known: boolean; /** umgerechnet in einen Börsenpreis */ spot: number } {
+  const tariff = tariffAt(tariffs, t), ct = tariff?.einspeisung ?? USUAL.einspeisung;
+  return { ct, known: tariff?.einspeisung !== undefined, spot: Math.round(((ct - (tariff?.art === "boerse" ? tariff.ct : USUAL.ct)) / VAT) * 100) / 100 };
 }
 /** Der Aufschlag, wenn bei diesem Börsenpreis die kWh insgesamt `total` kostet */
 export const surchargeOf = (total: number, spot: number) => Math.round((total - spot * VAT) * 100) / 100;
@@ -192,20 +199,28 @@ export function meanPrice(list: Price[], a: number, b: number): number | undefin
 
 export interface Slot extends Price {
   name: "Jetzt" | "Heute" | "Morgen";
+  /** Anteil Sonne, 0 bis 1 */
+  sun?: number;
 }
+/** Börsenpreise, gemischt mit dem eigenen Strom, der voraussichtlich übrig ist. planAt: welche Vorhersage zu dieser Zeit gilt */
+export const sunny = (list: Price[], sun: NonNullable<Cheap["sun"]>, planAt: (t: number) => SunPlan | undefined): Price[] =>
+  list.map((p) => ({ ...p, ct: mixed(Math.round(p.ct * 100), leftAt(planAt(p.start), p.start), sun) / 100 }));
 /**
  * Wann `len` Minuten am Stück am wenigsten kosten: jetzt, heute noch und morgen. „Heute“ nur, wenn Warten etwas bringt.
  * Ausgesucht nach denselben Regeln wie im Ablauf „Zur günstigsten Zeit“, bezahlt wird nach dem Tarif.
  */
-export function slotsOf(len: number, days: PriceDays, tariffs: Tariff[], now: number): Slot[] {
-  const z = { len, from: "00:00", to: "00:00" }, today = startOfDay(now), l = len * 60_000;
+export function slotsOf(len: number, o: Outlook, tariffs: Tariff[], now: number, sun?: Cheap["sun"]): Slot[] {
+  const z: Cheap = { len, from: "00:00", to: "00:00", ...(sun ? { sun } : {}) }, today = startOfDay(now), l = len * 60_000, plan = sun && o.suns.at(-1);
   const total = (ct: number, t: number) => priceOf(tariffAt(tariffs, t), ct) ?? ct;
-  const spots = [today, addDays(today, 1)].flatMap((d) => pricesOf(days, d)), here = meanPrice(spots, now, now + l);
+  const spots = [today, addDays(today, 1)].flatMap((d) => pricesOf(o.days, d)), here = meanPrice(sun ? sunny(spots, sun, () => plan) : spots, now, now + l);
   const slot = (name: Slot["name"], day: number, after?: number): Slot[] => {
-    const { start, end, ct } = cheapIn(z, days, day, after);
-    return ct === undefined || (after !== undefined && here !== undefined && ct >= here - 0.1) ? [] : [{ name, start, end, ct: total(ct, start) }];
+    const { start, end, ct, sun: share } = cheapIn(z, o, day, after);
+    return ct === undefined || (after !== undefined && here !== undefined && ct >= here - 0.1) ? [] : [{ name, start, end, ct: total(ct, start), sun: share }];
   };
-  return [...(here === undefined ? [] : [{ name: "Jetzt" as const, start: now, end: now + l, ct: total(here, now) }]), ...slot("Heute", today, now), ...slot("Morgen", addDays(today, 1))];
+  return [
+    ...(here === undefined ? [] : [{ name: "Jetzt" as const, start: now, end: now + l, ct: total(here, now), sun: plan && sunShare(plan, sun.watt, now, now + l) }]),
+    ...slot("Heute", today, now), ...slot("Morgen", addDays(today, 1)),
+  ];
 }
 
 export type Level = "günstig" | "normal" | "teuer";
@@ -330,16 +345,16 @@ export function usePrices(): Price[] {
   return useMemo(() => [today, addDays(today, 1)].flatMap((d) => (own[dayKey(new Date(d))] ? pricesOf(own, d) : days[d]?.list ?? [])), [days, own, today]);
 }
 
-/** Dieselben Preise für die Suche nach der günstigsten Zeit, nur ganze Tage. Das Paket kennt auch gestern */
-export function usePriceDays(): PriceDays {
-  const { days, own } = useKnown();
+/** Dieselben Preise für die Suche nach der günstigsten Zeit, nur ganze Tage, und die Sonnenvorhersage. Das Paket kennt auch gestern */
+export function useOutlook(): Outlook {
+  const { days, own } = useKnown(), suns = useStates((s) => outlookOf(s).suns, (a, b) => a === b || (!a.length && !b.length));
   return useMemo(() => {
     const asked = Object.entries(days).filter(([, d]) => d.full).map(([t, d]) => {
       const day = Number(t), preise = Array.from({ length: Math.round((addDays(day, 1) - day) / QUARTER) }, (_, i) => Math.round((meanPrice(d.list, day + i * QUARTER, day + (i + 1) * QUARTER) ?? NaN) * 100));
       return [dayKey(new Date(day)), { seit: (day - 11 * HOUR) / 1000, preise }] as const;
     });
-    return { ...Object.fromEntries(asked.filter(([, d]) => !d.preise.some(Number.isNaN))), ...own };
-  }, [days, own]);
+    return { days: { ...Object.fromEntries(asked.filter(([, d]) => !d.preise.some(Number.isNaN))), ...own }, suns };
+  }, [days, own, suns]);
 }
 
 /** Ändert sich der Preis im Lauf des Tages? Bei festem Preis gibt es nichts abzuwarten */

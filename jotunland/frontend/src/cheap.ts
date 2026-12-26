@@ -11,6 +11,8 @@ import { dayKey } from "./roomPlan";
 
 /** Sensor im Paket: Börsenpreise von gestern bis morgen */
 export const PRICES = "sensor.jotunland_strompreise";
+/** Sensor im Paket: Sonnenvorhersage für heute und morgen */
+export const SUN = "sensor.jotunland_sonne";
 /** Kürzer lohnt nicht: Die Börse handelt Viertelstunden */
 export const SHORTEST = 15;
 
@@ -22,11 +24,36 @@ export interface Cheap {
   to: string;
   /** Anlass ist nicht der Beginn der Stunden, sondern ihr Ende */
   end?: boolean;
+  /** Eigenen Strom einrechnen, der sonst eingespeist würde */
+  sun?: { /** was das Gerät im Mittel braucht, Watt */ watt: number; /** was eigener Strom kostet, umgerechnet in einen Börsenpreis – meist unter null */ ct: number };
 }
 
 /** Je Tag JJJJ-MM-TT die Preise in Hundertstel Cent je kWh, eine Zahl je Viertelstunde ab Mitternacht. seit: ab wann bekannt (Unix-Zeit) */
 export type PriceDays = Record<string, { seit: number; preise: number[] }>;
-export const priceDays = (s: HassEntities): PriceDays => (s[PRICES]?.attributes.tage as PriceDays | undefined) ?? {};
+/** Sonnenstrom, den Haus und Batterie nicht brauchen, in Watt je Stunde ab der Mitternacht `tag`. ab: seit wann es diese Vorhersage gibt (Unix-Zeiten) */
+export interface SunPlan { ab: number; tag: number; uebrig: number[] }
+/** Womit gerechnet wird: Börsenpreise und alle Sonnenvorhersagen, die neueste zuletzt */
+export interface Outlook { days: PriceDays; suns: SunPlan[] }
+export const outlookOf = (s: HassEntities): Outlook => ({ days: (s[PRICES]?.attributes.tage as PriceDays | undefined) ?? {}, suns: (s[SUN]?.attributes.fassungen as SunPlan[] | undefined) ?? [] });
+
+/** Vorhergesagter Überschuss zu einem Zeitpunkt */
+export const leftAt = (p: SunPlan | undefined, t: number): number => p?.uebrig[Math.floor((t / 1000 - p.tag) / 3600)] ?? 0;
+/**
+ * Anteil Sonne zwischen a und b, wenn das Gerät so viel braucht. Vorhersagen liegen daneben: Ist genau so viel übrig,
+ * wie es braucht, deckt die Sonne im Mittel die Hälfte, bei dreimal so viel drei Viertel.
+ */
+export function sunShare(p: SunPlan, watt: number, a: number, b: number): number {
+  const tag = p.tag * 1000, hour = 3_600_000;
+  let sum = 0;
+  for (let t = a, end: number; t < b; t = end) {
+    end = Math.min(b, tag + (Math.floor((t - tag) / hour) + 1) * hour);
+    const left = leftAt(p, t);
+    sum += (left / (left + watt)) * (end - t);
+  }
+  return sum / (b - a);
+}
+/** Börsenpreis in Hundertstel Cent, gemischt mit eigenem Strom. Der ist nicht umsonst: Eingespeist brächte er die Vergütung */
+export const mixed = (price: number, left: number, { watt, ct }: NonNullable<Cheap["sun"]>) => Math.floor(price - ((price - Math.round(ct * 100)) * left) / (left + watt) + 0.5);
 
 /** „20:00“–„06:00“ in Minuten */
 export const spanOf = (z: Pick<Cheap, "from" | "to">): number => {
@@ -41,8 +68,12 @@ export interface CheapTime {
   to: number;
   start: number;
   end: number;
-  /** Börsenpreis im Mittel, ct/kWh ohne Steuern. Fehlt er, waren die Preise nicht bekannt – dann sind es die letzten Stunden im Zeitraum */
+  /** Börsenpreis im Mittel, ct/kWh ohne Steuern – mit Sonne der gemischte. Fehlt er, waren die Preise nicht bekannt – dann sind es die letzten Stunden im Zeitraum */
   ct?: number;
+  /** Anteil Sonne, 0 bis 1. Fehlt, wenn sie nicht zählt oder es für diesen Zeitraum keine Vorhersage gab */
+  sun?: number;
+  /** die Sonnenvorhersage, mit der gerechnet ist */
+  plan?: SunPlan;
 }
 
 const QUARTER = 900_000;
@@ -55,30 +86,33 @@ export const periodAt = (z: Cheap, t: number, shift = 0): number => {
 };
 
 /** Günstigste Stunden im Zeitraum, der bei a beginnt. after: nur noch, was danach anfängt */
-export function cheapIn(z: Cheap, days: PriceDays, a: number, after = a): CheapTime {
+export function cheapIn(z: Cheap, { days, suns }: Outlook, a: number, after = a): CheapTime {
   const d = new Date(a), l = z.len * 60_000, b = at(d, z.to, z.to > z.from ? 0 : 1).getTime();
   const s = at(d, "00:00").getTime(), first = dayKey(d), last = dayKey(new Date(b - 1000));
-  let start = Math.max(a, b - l), sum: number | undefined;
+  let start = Math.max(a, b - l), sum: number | undefined, plan: SunPlan | undefined;
   const k = Math.ceil(z.len / 15);
   if (days[first] && days[last]) {
-    const p = last === first ? days[first].preise : [...days[first].preise, ...days[last].preise];
+    let p = last === first ? days[first].preise : [...days[first].preise, ...days[last].preise];
     const from = Math.max(after, days[first].seit * 1000, days[last].seit * 1000);
+    // Es gilt die Vorhersage vom Beginn des Zeitraums. Mit jeder neuen könnte der Start wieder wegrücken
+    plan = z.sun && suns.filter((x) => x.ab * 1000 <= from).at(-1);
+    if (plan) p = p.map((x, i) => mixed(x, leftAt(plan, s + i * QUARTER), z.sun!));
     for (let i = Math.ceil((from - s) / QUARTER); i <= Math.floor((b - l - s) / QUARTER); i++) {
       const c = p.slice(i, i + k).reduce((x, y) => x + y, 0);
       // Erst ab 0,1 ct Unterschied lohnt es sich, später anzufangen
       if (sum === undefined || c < sum - 10 * k) (sum = c), (start = s + i * QUARTER);
     }
   }
-  return { from: a, to: b, start, end: start + l, ...(sum === undefined ? {} : { ct: sum / k / 100 }) };
+  return { from: a, to: b, start, end: start + l, ...(sum === undefined ? {} : { ct: sum / k / 100 }), ...(plan ? { plan, sun: sunShare(plan, z.sun!.watt, start, start + l) } : {}) };
 }
 
 /** Der Moment, in dem der Ablauf läuft */
 export const momentOf = (z: Cheap, x: CheapTime) => (z.end ? x.end : x.start);
 /** Der nächste Lauf ab jetzt: in diesem Zeitraum oder im nächsten */
-export function nextCheap(z: Cheap, days: PriceDays, now: number): CheapTime {
+export function nextCheap(z: Cheap, o: Outlook, now: number): CheapTime {
   // Das Ende der letzten Stunden fällt auf den Beginn des nächsten Zeitraums
-  const t = now - (z.end ? Math.min(z.len, 60) * 60_000 : 0), here = cheapIn(z, days, periodAt(z, t));
-  return momentOf(z, here) > now ? here : cheapIn(z, days, periodAt(z, t, 1));
+  const t = now - (z.end ? Math.min(z.len, 60) * 60_000 : 0), here = cheapIn(z, o, periodAt(z, t));
+  return momentOf(z, here) > now ? here : cheapIn(z, o, periodAt(z, t, 1));
 }
 
 /**
@@ -110,9 +144,21 @@ export function pastDays(list: Sample[], factor: number, from: number, to: numbe
 
 /* Dieselbe Rechnung wie cheapIn(). Der Text steht so in gespeicherten Abläufen und wird Zeichen für Zeichen
    zurückgelesen: Ändert er sich, muss readCheap() den alten weiter kennen. */
+const mixing = `{#- Mit Sonne: Was Haus und Batterie übrig lassen, kostet nur die Vergütung. Es gilt die Vorhersage vom Beginn des Zeitraums. -#}
+{%- set v = ((state_attr('${SUN}', 'fassungen') or []) | selectattr('ab', 'le', f) | list or [{'tag': 0, 'uebrig': []}]) | last -%}
+{%- set y = namespace(p=[]) -%}
+{%- for q in p -%}
+{%- set i = ((s + loop.index0 * 900 - v.tag) / 3600) | round(0, 'floor') | int -%}
+{%- set u = v.uebrig[i] if 0 <= i < v.uebrig | count else 0 -%}
+{%- set y.p = y.p + [(q - (q - eigen) * u / (u + watt) + 0.5) | round(0, 'floor') | int] -%}
+{%- endfor -%}
+{%- set p = y.p -%}
+`;
 const body = (z: Cheap) => `{#- Günstigste Zeit, gebaut im Baukasten von Jotunland. Die Preise kommen aus dem Jotunland-Paket. -#}
 {%- set dauer, von, bis, ende = ${z.len}, '${z.from}', '${z.to}', ${z.end ? "true" : "false"} -%}
-{%- set tage = state_attr('${PRICES}', 'tage') or {} -%}
+${z.sun ? `{#- So viel braucht das Gerät (W), so viel kostet eigener Strom (Hundertstel Cent, wie die Preise) -#}
+{%- set watt, eigen = ${z.sun.watt}, ${Math.round(z.sun.ct * 100)} -%}
+` : ""}{%- set tage = state_attr('${PRICES}', 'tage') or {} -%}
 {%- set n, l = as_timestamp(now()), dauer * 60 -%}
 {#- a bis b: der Zeitraum, der gerade läuft. Am Ende der Stunden zählt der, zu dem sie gehören. -#}
 {%- set h = [l, 3600] | min if ende else 0 -%}
@@ -128,7 +174,7 @@ const body = (z: Cheap) => `{#- Günstigste Zeit, gebaut im Baukasten von Jotunl
 {%- if d in tage and z in tage -%}
 {%- set p = tage[d].preise + (tage[z].preise if z != d else []) -%}
 {%- set f, k = [a, tage[d].seit, tage[z].seit] | max, (dauer / 15) | round(0, 'ceil') | int -%}
-{%- for i in range(((f - s) / 900) | round(0, 'ceil') | int, ((b - l - s) / 900) | round(0, 'floor') | int + 1) -%}
+${z.sun ? mixing : ""}{%- for i in range(((f - s) / 900) | round(0, 'ceil') | int, ((b - l - s) / 900) | round(0, 'floor') | int + 1) -%}
 {%- set c = p[i:i + k] | sum -%}
 {%- if x.c is none or c < x.c - 10 * k -%}
 {%- set x.c = c -%}{%- set x.t = s + i * 900 -%}
@@ -161,6 +207,8 @@ export const CHEAP_END = "{{ guenstig[1] | timestamp_custom('%H:%M') if guenstig
 export function readCheap(value_template: unknown, variables: unknown): Cheap | null {
   const m = typeof value_template === "string" ? /ende = (\d+), '(\d\d:\d\d)', '(\d\d:\d\d)', (true|false) -%}/.exec(value_template) : null;
   if (!m) return null;
-  const z: Cheap = { len: Number(m[1]), from: m[2], to: m[3], ...(m[4] === "true" ? { end: true } : {}) }, same = cheapTrigger(z);
+  const sun = /watt, eigen = (\d+), (-?\d+) -%}/.exec(value_template as string);
+  const z: Cheap = { len: Number(m[1]), from: m[2], to: m[3], ...(m[4] === "true" ? { end: true } : {}), ...(sun ? { sun: { watt: Number(sun[1]), ct: Number(sun[2]) / 100 } } : {}) };
+  const same = cheapTrigger(z);
   return same.value_template === value_template && JSON.stringify(same.variables) === JSON.stringify(variables) ? z : null;
 }

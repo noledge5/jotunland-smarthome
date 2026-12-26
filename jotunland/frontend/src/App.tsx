@@ -3,6 +3,7 @@ import { Flame, History, House, Lightbulb, LoaderCircle, Menu, Settings, Workflo
 import { dismissToast, HassProvider, useHass, useToasts } from "./ha/HassContext";
 import { reloadAll, servedViaIngress } from "./ha/connection";
 import { serverVersion, wait } from "./load";
+import { scrollAt } from "./scroll";
 import { PAGE, part } from "./components/part";
 import { AskHost, Guard, Skeleton } from "./components/ui";
 import { sheetStore } from "./components/sheets";
@@ -41,8 +42,6 @@ const ROUTES: Route[] = [
 const MORE: Route = { path: "mehr", label: "Mehr", icon: Menu, view: More };
 
 const readRoute = () => window.location.hash.replace(/^#\/?/, "").split("/");
-/** Scrollposition je Seite: zurück zur Liste heißt zurück an dieselbe Stelle */
-const scrollAt = new Map<string, number>();
 
 function useRoute() {
   const [route, setRoute] = useState(readRoute);

@@ -7,8 +7,11 @@ import { EnergyFlow } from "../components/EnergyFlow";
 import { EnergyHistory } from "../components/EnergyHistory";
 import { part } from "../components/part";
 import { PriceCard } from "../components/Price";
+import { SunCard } from "../components/Sun";
 import { AcThorCard, BatteryCard, WallboxCard } from "../components/systems";
 import { useHasPrice } from "../price";
+import { useRest } from "../scroll";
+import { useSunStatus } from "../sun";
 
 const TariffSheet = part(() => import("../components/TariffSheet").then((m) => m.TariffSheet));
 
@@ -17,8 +20,10 @@ export function Energy() {
   const h = headline(useEnergy());
   const [tariff, setTariff] = useState(false);
   const openTariff = () => setTariff(true);
+  const rest = useRest("energie");
   const price = useHasPrice() && <Guard name="Strompreis"><PriceCard onTariff={openTariff} /></Guard>;
-  const battery = <Guard name="Batterie"><BatteryCard /></Guard>;
+  // Auf breiten Bildschirmen stehen zwei Spalten nebeneinander: Die Batterie füllt die kürzere, auf dem Handy kommt sie zuletzt
+  const battery = <Guard name="Batterie"><BatteryCard /></Guard>, left = !!useSunStatus() || !price;
   return (
     <div className="view">
       <header className="view-head">
@@ -31,11 +36,13 @@ export function Energy() {
         <div className="energy-top">
           <div>
             <Guard name="Energiefluss"><Card title="Jetzt" icon={Zap} tone="sun"><EnergyFlow /></Card></Guard>
-            {price || battery}
+            {price}
+            {rest && left && battery}
           </div>
           <div>
             <Guard name="Der Verlauf"><EnergyHistory onTariff={openTariff} /></Guard>
-            {price && battery}
+            {rest && <Guard name="Sonnenvorhersage"><SunCard /></Guard>}
+            {rest && !left && battery}
           </div>
         </div>
       ) : (
@@ -44,10 +51,12 @@ export function Energy() {
           {price}
         </>
       )}
-      <div className="cards two">
-        <Guard name="Wallbox"><WallboxCard /></Guard>
-        <Guard name="Warmwasser"><AcThorCard /></Guard>
-      </div>
+      {rest && (
+        <div className="cards two">
+          <Guard name="Wallbox"><WallboxCard /></Guard>
+          <Guard name="Warmwasser"><AcThorCard /></Guard>
+        </div>
+      )}
       {tariff && <TariffSheet onClose={() => setTariff(false)} />}
     </div>
   );

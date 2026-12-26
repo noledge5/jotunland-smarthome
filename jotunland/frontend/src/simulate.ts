@@ -1,9 +1,10 @@
 import type { HassEntities } from "home-assistant-js-websocket";
 import { complete, describeTrigger, entitiesOf, HOME, isWait, nameOf, type Cond, type Model, type Part, type Test, type Trigger } from "./automation";
 import { isHold } from "./buttons";
-import { cheapIn, momentOf, periodAt, PRICES, priceDays, type PriceDays } from "./cheap";
+import { cheapIn, momentOf, outlookOf, periodAt, PRICES, type Outlook } from "./cheap";
 import { isDimmable } from "./dim";
 import { dayKey } from "./roomPlan";
+import { SUNLESS, sunStatusOf } from "./sun";
 import type { Sample } from "./history";
 
 /* ------------------------------------------------------------------------- *
@@ -80,7 +81,7 @@ function stateAt(list: Sample[] | undefined, t: number): string | undefined {
 }
 
 /** Zeitpunkte, an denen ein Auslöser zwischen from und to anschlägt */
-function shotsOf(t: Trigger, i: number, past: Past, from: number, to: number, days: PriceDays): Shot[] {
+function shotsOf(t: Trigger, i: number, past: Past, from: number, to: number, o: Outlook): Shot[] {
   const out: Shot[] = [];
   const add = (at: number, id?: string) => at >= from && at <= to && out.push({ t: at, i, ...(id ? { id } : {}) });
   if (t.k === "time") {
@@ -89,7 +90,7 @@ function shotsOf(t: Trigger, i: number, past: Past, from: number, to: number, da
     for (; d.getTime() <= to; d.setDate(d.getDate() + 1)) add(d.getTime());
   } else if (t.k === "cheap") {
     for (let a = periodAt(t, from); a <= to; a = periodAt(t, a, 1)) {
-      const x = cheapIn(t, days, a);
+      const x = cheapIn(t, o, a);
       if (x.ct !== undefined) add(momentOf(t, x));
     }
   } else if (t.k === "sun") {
@@ -120,12 +121,12 @@ function shotsOf(t: Trigger, i: number, past: Past, from: number, to: number, da
   return out;
 }
 
-/** Wann wäre der Ablauf gelaufen, und wann hätte ihn eine Bedingung verhindert? days: Börsenpreise dieser Tage */
-export function simulate(m: Pick<Model, "triggers" | "conditions" | "any">, past: Past, from: number, to: number, days: PriceDays = {}): Shot[] {
+/** Wann wäre der Ablauf gelaufen, und wann hätte ihn eine Bedingung verhindert? o: Börsenpreise und Sonnenstrom dieser Tage */
+export function simulate(m: Pick<Model, "triggers" | "conditions" | "any">, past: Past, from: number, to: number, o: Outlook = { days: {}, suns: [] }): Shot[] {
   let last: number | undefined;
   return m.triggers
     .filter(complete)
-    .flatMap((t) => shotsOf(t, m.triggers.indexOf(t), past, from, to, days))
+    .flatMap((t) => shotsOf(t, m.triggers.indexOf(t), past, from, to, o))
     .sort((a, b) => a.t - b.t)
     .map((x) => {
       const stop = blockedBy(m, (key) => stateAt(past[key], x.t), x.t, last);
@@ -188,8 +189,9 @@ export function hints(m: Model, s: HassEntities): Hint[] {
     }
     if (t.k === "cheap") {
       if (!s[PRICES]) say("triggers", i, "warn", "Home Assistant kennt die Preise noch nicht. Einmal in der Einrichtung die Automationen aktualisieren, dann schon.");
-      else if (!priceDays(s)[dayKey(new Date())]) say("triggers", i, "warn", "Die Börsenpreise von heute fehlen gerade. Kommen sie nicht mehr, startet er so spät wie möglich.");
+      else if (!outlookOf(s).days[dayKey(new Date())]) say("triggers", i, "warn", "Die Börsenpreise von heute fehlen gerade. Kommen sie nicht mehr, startet er so spät wie möglich.");
       else if (window) say("triggers", i, "warn", `Läuft nur, wenn die günstigste Zeit zufällig zwischen ${window.from} und ${window.to} Uhr liegt. Stell den Zeitraum besser hier ein.`);
+      else if (t.sun && sunStatusOf(s) !== "da") say("triggers", i, "info", SUNLESS[sunStatusOf(s) as keyof typeof SUNLESS]);
     }
     if (t.k === "button" && !t.release && isHold(t.press) && m.actions.some((a) => a.k === "dim")) say("triggers", i, "info", "Der Taster meldet kein Loslassen: Jedes Halten macht eine Stufe.");
     if (t.k === "sun" && dark) {

@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, Euro, Plug, SlidersHorizontal, TrendingDown, TrendingUp } from "lucide-react";
 import { startDraft } from "../drafts";
-import { cents, fmtCent, fmtEuro, fmtKwh, fmtNum, fmtTick } from "../format";
+import { cents, fmtCent, fmtEuro, fmtKwh, fmtNum, fmtTick, nb } from "../format";
 import { useEntity, useHass } from "../ha/HassContext";
 import { addDays, useToday } from "../history";
-import { costGroups, costsOf, levelOf, meanPrice, priceOf, slotsOf, sumCosts, tariffAt, totals, useHasForecast, useHasPrice, usePriceDays, usePrices, useTariffs } from "../price";
+import { costGroups, costsOf, levelOf, meanPrice, ownPrice, priceOf, slotsOf, sumCosts, sunny, tariffAt, totals, useHasForecast, useHasPrice, useOutlook, usePrices, useTariffs } from "../price";
+import { useSunCost } from "../sun";
 import type { EnergyHistory } from "../energy";
 import { BarChart, Legend } from "./charts";
 import { useMinute } from "./feedback";
-import { PriceChart, spanText, until } from "./PriceChart";
+import { needText, PriceChart, shareText, spanText, until } from "./PriceChart";
 import { Badge, Card, Segments, Skeleton, Stat } from "./ui";
 
 const HOUR = 3_600_000;
@@ -27,14 +28,16 @@ export function PriceCard({ onTariff }: { onTariff: () => void }) {
   const spot = cents(useEntity("energy.price"));
   const today = useToday(), tomorrow = addDays(today, 1);
   useMinute();
-  const spots = usePrices(), days = usePriceDays(), forecast = useHasForecast();
+  const spots = usePrices(), outlook = useOutlook(), forecast = useHasForecast(), sun = useSunCost();
   const [length, setLength] = useState("2");
   const list = useMemo(() => totals(spots, tariffs), [spots, tariffs]);
+  // Eigener Strom kostet die Vergütung. Neben dem reinen Börsenpreis hieße das: weniger als nichts
+  const lit = useMemo(() => (sun && tariffs.length ? totals(sunny(spots, sun, () => outlook.suns.at(-1)), tariffs) : undefined), [spots, tariffs, sun, outlook]);
   const now = Date.now(), tariff = tariffAt(tariffs, now), price = tariff ? priceOf(tariff, spot) : spot;
 
   const day = list.filter((p) => p.start < tomorrow), two = list.length > day.length;
   const level = price === undefined ? undefined : levelOf(day, price), mean = meanPrice(list, today, tomorrow);
-  const len = Number(length) * 60, slots = slotsOf(len, days, tariffs, now), low = Math.min(...slots.map((x) => x.ct));
+  const len = Number(length) * 60, slots = slotsOf(len, outlook, tariffs, now, sun), low = Math.min(...slots.map((x) => x.ct));
   return (
     <Card
       title={tariff ? "Strompreis" : "Börsenpreis"} icon={Euro} tone="grid"
@@ -45,7 +48,7 @@ export function PriceCard({ onTariff }: { onTariff: () => void }) {
         {mean !== undefined && <Stat label="Heute im Schnitt" value={fmtCent(mean)} />}
       </div>
       {list.length > 0 && (
-        <PriceChart height={170} list={list} bands={slots.flatMap(({ name, start, end }) => (name === "Jetzt" ? [] : [{ id: name === "Heute" ? 0 : 1, start, end }]))} />
+        <PriceChart height={170} list={list} sunny={lit} bands={slots.flatMap(({ name, start, end }) => (name === "Jetzt" ? [] : [{ id: name === "Heute" ? 0 : 1, start, end }]))} />
       )}
       {list.some((p) => p.start > now) && (
         <div className="cheap">
@@ -53,16 +56,17 @@ export function PriceCard({ onTariff }: { onTariff: () => void }) {
             <span className="helper-label">Günstigste Zeit für</span>
             <Segments label="Wie lange?" value={length} onChange={setLength} options={LENGTHS.map((h) => ({ value: String(h), label: `${h} Std.` }))} />
           </div>
-          <ul>
+          <ul className="cheap-rows">
             {slots.map((x) => (
-              <li key={x.name} data-best={x.ct === low || undefined}><span>{x.name}</span><b>{x.name === "Jetzt" ? `bis ${until(x.end)}` : spanText(x)}</b><span>{fmtCent(x.ct)}</span></li>
+              <li key={x.name} data-best={x.ct === low || undefined}><span>{x.name}</span><b>{x.name === "Jetzt" ? `bis ${until(x.end)}` : spanText(x)}{tariff && shareText(x.sun) && <small>{shareText(x.sun)}</small>}</b><span>{(!tariff && shareText(x.sun)) || fmtCent(x.ct)}</span></li>
             ))}
           </ul>
+          {sun && slots.some((x) => shareText(x.sun)) && <p className="hint">Eigener Strom ist eingerechnet{tariff ? `, die kWh zu ${nb(fmtCent(ownPrice(tariffs, now).ct))}` : ""}. Das gilt für ein Gerät, das {nb(needText(sun.watt))} braucht.</p>}
           {!two && <p className="hint">Die Preise für morgen kommen gegen 13 Uhr.</p>}
         </div>
       )}
       {forecast && (
-        <button type="button" className="fine-row" onClick={() => startDraft({ triggers: [{ k: "cheap", len, from: "00:00", to: "00:00" }], actions: [{ k: "do", entity: "", service: "" }] }, { lead: true })}>
+        <button type="button" className="fine-row" onClick={() => startDraft({ triggers: [{ k: "cheap", len, from: "00:00", to: "00:00", ...(sun && { sun }) }], actions: [{ k: "do", entity: "", service: "" }] }, { lead: true })}>
           <Plug size={16} /> Gerät zur günstigsten Zeit einschalten <ChevronRight size={16} className="chev" />
         </button>
       )}

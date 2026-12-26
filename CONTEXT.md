@@ -38,7 +38,13 @@
 
 **Vergütung** – was es für eingespeisten Strom gibt.
 
-**Günstigste Zeit** – die Stunden am Stück mit dem niedrigsten Börsenpreis in einem Zeitraum, zum Beispiel zwei Stunden zwischen 20 und 6 Uhr. Karte, Baukasten und Home Assistant rechnen nach derselben Regel. Fehlen die Preise, sind es die letzten Stunden des Zeitraums.
+**Günstigste Zeit** – die Stunden am Stück mit dem niedrigsten Preis in einem Zeitraum, zum Beispiel zwei Stunden zwischen 20 und 6 Uhr. Es zählt der Börsenpreis und, wenn gewünscht, der eigene Strom. Karte, Baukasten und Home Assistant rechnen nach derselben Regel. Fehlen die Preise, sind es die letzten Stunden des Zeitraums.
+
+**Sonnenvorhersage** – wie viel Strom die Anlage heute und morgen voraussichtlich liefert, gerechnet aus dem Wetterbericht und dem, was sie zuletzt geliefert hat.
+
+**Übrig** – Sonnenstrom, den weder das Haus noch die Batterie braucht. Was Auto und Warmwasser davon nehmen, zählt nicht als Verbrauch des Hauses.
+
+**Eigener Strom** – Sonnenstrom, der übrig ist und ein Gerät versorgt, statt eingespeist zu werden. Er kostet, was man fürs Einspeisen bekommen hätte: die Vergütung.
 
 **Gespart** – was Sonne und Batterie ins Haus geliefert haben, zum Strompreis der jeweiligen Zeit. Was das Laden der Batterie aus dem Netz gekostet hat, ist abgezogen. Warmwasser zählt nicht mit: Ohne Überschuss heizt der Kessel.
 

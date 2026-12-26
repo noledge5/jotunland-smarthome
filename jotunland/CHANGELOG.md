@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.11.0
+Eigener Sonnenstrom in der günstigsten Zeit (Paket-Version 14 – nach dem Update einmal Einrichtung → „Aktualisieren“,
+sonst kennt Home Assistant die Sonnenvorhersage nicht)
+
+**Automationen**
+- **Zur günstigsten Zeit, jetzt mit Sonne**: Jotunland rechnet ein, wann vom Dach voraussichtlich mehr kommt, als Haus und
+  Batterie brauchen. An sonnigen Tagen läuft die Spülmaschine dann mittags mit eigenem Strom, an trüben Tagen wie bisher
+  dann, wenn der Netzstrom am billigsten ist
+- Dafür sagst du nur, wie viel Strom das Gerät ungefähr braucht. Die Kurve im Blatt zeigt beide Preise: aus dem Netz und
+  mit Sonne
+- Neue Abläufe rechnen die Sonne gleich mit. Deine bisherigen bleiben, wie sie sind: Ablauf öffnen, „Wenn“ antippen und
+  „Eigenen Strom einrechnen“ einschalten
+- Der Rückblick nimmt für die letzten sieben Tage den Strom, der wirklich übrig war
+
+**Energie**
+- **Sonnenvorhersage**: neue Karte. Sie zeigt, wie viel heute und morgen vom Dach kommt und von wann bis wann etwas übrig
+  bleibt
+- „Wie gut war die Vorhersage?“ stellt daneben, was an den letzten Tagen wirklich kam
+- Dafür braucht es keine Anmeldung und keinen neuen Dienst: Jotunland nimmt die Wettervorhersage, die Home Assistant schon
+  hat, und lernt aus den letzten drei Wochen, was deine Anlage bei Sonne und bei Wolken liefert
+- Karte „Strompreis“: Die günstigste Zeit rechnet die Sonne ein und sagt, wie viel vom Strom dann vom Dach kommt
+- Die Seite geht schneller auf: Was erst beim Scrollen zu sehen ist, kommt einen Augenblick später dazu
+
+**Außerdem**
+- Neue Anleitung „Sonnenvorhersage“ unter Mehr → Anleitungen
+
+**Behoben**
+- Links in den Hinweisen unter Eingabefeldern waren nicht als Links zu erkennen
+
 ## 1.10.0
 Geräte zur günstigsten Zeit einschalten (Paket-Version 13 – nach dem Update einmal Einrichtung → „Aktualisieren“,
 sonst kennt Home Assistant die Preise im Voraus nicht)

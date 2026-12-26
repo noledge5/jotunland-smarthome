@@ -203,7 +203,7 @@ b, .stat-value, .slider-value, time, table { font-variant-numeric: tabular-nums;
 .guard > div { flex: 1 1 200px; }
 .card > .empty { padding: 6px 12px 12px; }
 .empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 12px; text-align: center; color: var(--muted); }
-.empty a, .note a, .hint a, .hint .link, .lead a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+:is(.empty, .note, .hint, .lead, .field small) a:not(.btn), .hint .link { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .hint { color: var(--muted); font-size: 13.5px; }
 .hint.bad { color: var(--bad); }
 .hint.center { text-align: center; }
@@ -316,7 +316,7 @@ textarea.input { resize: vertical; }
 details[open] > summary .chev { transform: rotate(90deg); }
 .fine-row { display: flex; align-items: center; gap: 8px; min-height: 48px; border-top: 1px solid var(--line); font-weight: 600; font-size: 14px; color: var(--muted); }
 .card > :is(.fine, .fine-row):last-child { margin-bottom: -14px; }
-.fine-row + .fine-row { margin-top: -14px; }
+.fine-row + :is(.fine-row, .fine) { margin-top: -14px; }
 
 .stats { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-end; }
 .stat-label { color: var(--muted); font-size: 13px; }
@@ -634,20 +634,24 @@ details[open] > summary .chev { transform: rotate(90deg); }
 .tip-row small { color: var(--muted); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; }
 .legend li { display: flex; align-items: center; gap: 7px; }
-.legend i { width: 10px; height: 10px; border-radius: 3px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; background: currentColor; }
 .legend.line i { height: 3px; width: 14px; }
+.legend i[data-as="dash"] { height: 0; background: none; border-top: 3px dotted; border-radius: 0; }
+.legend.line i[data-as="box"] { height: 12px; opacity: 0.4; }
 .table-scroll { margin: 0 -18px; padding: 0 18px; }
 .cheap { display: grid; gap: 10px; }
 .cheap .helper { padding: 0; }
-.cheap li { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; border-radius: var(--r-sm); font-variant-numeric: tabular-nums; }
-.cheap li span:first-child { width: 58px; color: var(--muted); }
-.cheap li b { flex: 1; }
-.cheap li[data-best] { background: var(--primary-soft); }
-.cheap li[data-best] span { color: var(--ink); font-weight: 700; }
-.cheap li[data-off], .cheap li[data-off] b { color: var(--muted); font-weight: 500; }
+.cheap-rows li { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 5px 12px; border-radius: var(--r-sm); font-variant-numeric: tabular-nums; }
+.cheap-rows li span:first-child { width: 58px; color: var(--muted); }
+.cheap-rows li b { flex: 1; line-height: 1.25; }
+.cheap-rows li small { display: block; color: var(--muted); font-weight: 500; }
+.cheap-rows li[data-best] { background: var(--primary-soft); }
+.cheap-rows li[data-best] span { color: var(--ink); font-weight: 700; }
+.cheap-rows li[data-off], .cheap-rows li[data-off] b { color: var(--muted); font-weight: 500; }
 /* Feste Höhe: Wer die Dauer durchprobiert, trifft die Knöpfe darunter weiter an derselben Stelle */
 .cheap.ahead { align-content: start; }
 .cheap.ahead[data-chart] { min-height: 270px; }
+.cheap.ahead[data-chart][data-sun] { min-height: 312px; }
 .note .btn { margin-top: 10px; }
 .calc { display: grid; }
 .calc > * { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 50px; }
@@ -961,7 +965,7 @@ div.flow-main { display: grid; gap: 20px; }
 .sheet-title { flex: 1; min-width: 0; }
 .sheet-title h2 { font-size: 20px; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .sheet-title p { color: var(--muted); font-size: 14px; }
-.sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 18px; padding: 4px 20px calc(24px + var(--safe-b)); }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-auto-rows: max-content; align-content: start; gap: 18px; padding: 4px 20px calc(24px + var(--safe-b)); }
 .sheet-foot { display: flex; gap: 10px; padding: 4px 20px calc(20px + var(--safe-b)); }
 .sheet-foot .btn { flex: 1; }
 .sheet.small .sheet-body { padding-bottom: 18px; }

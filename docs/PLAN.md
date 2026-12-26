@@ -164,6 +164,32 @@ Entscheidungen dazu:
 - Unter 0,1 ct Unterschied wartet er nicht länger. „Egal wann“ meint den Kalendertag, damit Karte und Ablauf dasselbe sagen.
 - „Auto günstig laden“ stellt nur von „PV-Überschuss“ auf „Sofort“ um. Wer „Aus“ gewählt hat, behält das.
 
+## Erledigt mit 1.11.0: Sonne in der günstigsten Zeit
+
+- **Am Haus noch prüfen:** Wie gut die Vorhersage an der echten Anlage ist, zeigt erst „Wie gut war die Vorhersage?“ nach
+  ein paar Tagen. Getestet wurde mit nachgebauter Anlage; Home Assistant 2026.2 und seine Langzeitwerte waren echt.
+- Die Vorhersage entsteht im Paket (`sensor.jotunland_sonne`), ohne weiteren Dienst: klarer Himmel nach Haurwitz, mal dem,
+  was die Anlage je Uhrzeit daraus macht (die drei besten Tage aus drei Wochen), mal dem, was bei dieser Bewölkung ankommt.
+  Anfangs gilt dafür die Formel von Kasten und Czeplak, mit der Zeit zählen die eigenen Werte. Schatten, Ausrichtung und
+  Größe stecken damit schon drin.
+- „Übrig“ ist die Erwartung ohne das Haus (mittlerer Tag aus zwei Wochen) und ohne die Batterie (so viel, wie sie an ihrem
+  besten Tag aus Sonne geladen hat). Lädt Heartbeat sie nachts schon aus dem Netz, bleibt mittags mehr übrig als
+  vorhergesagt: Der Fehler geht in die vorsichtige Richtung.
+- Eigener Strom kostet die Vergütung. Im Ablauf steht er als Börsenpreis (Vergütung ohne Aufschlag), damit alles in einer
+  Einheit bleibt. Gerechnet wird gemischt: Anteil Sonne = übrig / (übrig + Verbrauch). Auch eine Stunde, in der es gerade
+  so reicht, zählt damit nur zur Hälfte als Sonne, denn die Vorhersage ist nie genau.
+- Für einen Zeitraum gilt die Fassung, die an seinem Anfang da war. Deshalb hebt der Sensor alle Fassungen der letzten 26
+  Stunden und eine davor auf. Mit der jeweils neuesten wanderte der Start im Lauf des Tages, und ein Ende konnte auf eine
+  Zeit fallen, die schon vorbei ist.
+- Durchgespielt mit dem Wetter eines Jahres aus zwei Städten (nicht mit der eigenen Anlage): Sagt die Vorhersage „Sonne“,
+  reichte sie an 77 bis 82 % der Tage wirklich, im Winter an 60 bis 65 %. Zwei Stunden mit 1 kW kosteten damit rund 1 ct
+  je kWh weniger als nach dem Preis allein.
+- Gelernt wird aus `recorder.get_statistics`. Eigene Leistungssensoren brauchen dafür `state_class: measurement`.
+- Verworfen: laufend neu planen (Start wandert), feste Tarife (ohne Preiskurve reicht der Auslöser „PV-Überschuss“), ein
+  Vorhersagedienst im Internet (Anmeldung, Standort nach draußen).
+- **Idee danach:** Dauer und Verbrauch aus dem letzten Lauf der Messsteckdose übernehmen statt danach zu fragen. Auch das
+  Warmwasser könnte die Vorhersage nutzen.
+
 ## Merkzettel
 
 - Echte Geräte nur nach Rückfrage schalten (CLAUDE.md). Lesen ist immer in Ordnung.

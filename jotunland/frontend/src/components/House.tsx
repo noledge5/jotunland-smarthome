@@ -3,6 +3,7 @@ import type { HassEntities } from "home-assistant-js-websocket";
 import { Play, Plus, X } from "lucide-react";
 import { useEntity, useHass } from "../ha/HassContext";
 import { store, useStates } from "../ha/store";
+import { weatherId } from "../discovery";
 import { balance, headline, useEnergy } from "../energy";
 import type { Moment } from "../lapse";
 import { part } from "./part";
@@ -61,12 +62,12 @@ function usePinReader() {
     const roomIds = new Set(rooms.flatMap((r) => [r.climate, r.humidity]));
     const ids = new Set(infos.map((i) => i.id));
     return {
-      weather: infos.find((i) => i.domain === "weather")?.id,
+      weather: weatherId(mapping, infos),
       probes: infos
         .filter((i) => /^sensor\..+_temperature$/.test(i.id) && i.deviceClass === "temperature" && !roomIds.has(i.id) && ids.has(i.id.replace(/_temperature$/, "_humidity")))
         .map((i) => i.id),
     };
-  }, [infos, rooms]);
+  }, [infos, rooms, mapping]);
 
   return useCallback((s: HassEntities) => {
     const n = balance(s, mapping);
@@ -360,8 +361,8 @@ export function HouseCard({ wide }: { wide: boolean }) {
 
 /** Außentemperatur und Wetter für die Kopfzeile */
 export function useWeather(): string | undefined {
-  const { infos } = useHass();
-  const id = useMemo(() => infos.find((i) => i.domain === "weather")?.id, [infos]);
+  const { mapping, infos } = useHass();
+  const id = useMemo(() => weatherId(mapping, infos), [mapping, infos]);
   const outside = useEntity("pellet.outside_temp");
   return useStates(() => {
     const w = id ? store.states[id] : undefined;

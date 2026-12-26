@@ -89,6 +89,8 @@ export interface SlotRule {
   exclude?: RegExp;
   /** Zustand muss numerisch (true) bzw. Text (false) sein */
   numeric?: boolean;
+  /** Das muss die Entität können: Bit aus supported_features */
+  feature?: number;
 }
 
 const POWER = ["W", "kW"];
@@ -114,6 +116,9 @@ export const SLOTS: Record<string, SlotRule> = {
 
   // Nord Pool legt daneben den vorherigen, nächsten, niedrigsten und höchsten Preis an
   "energy.price": { group: "Strompreis", label: "Börsenpreis aktuell", domains: ["sensor"], units: ["EUR/kWh", "€/kWh", "ct/kWh", "Cent/kWh", "EUR/MWh", "€/MWh"], need: [/preis|price|nord ?pool|epex|boerse/], prefer: /aktuell|current/, bonus: [/nord ?pool|epex|boerse|spot/], exclude: /niedrigst|hoechst|vorherig|naechst|lowest|highest|\b(last|next|min|max|minimum|maximum)\b|durchschnitt|average|einspeis|export|verguetung/ },
+
+  // Für die Sonnenvorhersage: nur Wetterdienste mit Stundenwerten
+  "weather.forecast": { group: "Wetter", label: "Wettervorhersage", domains: ["weather"], feature: 2, prefer: /forecast (home|zuhause|heim)/ },
 
   "wallbox.status": { group: "Wallbox", label: "Status", domains: ["sensor"], vendor: WALLBOX, vendorRequired: true, need: [/status|state|zustand|car/], numeric: false, exclude: /error|fehler/ },
   // go-e (API v2) liefert Leistung je Phase und gesamt – "nrg_11" bzw. "gesamt/total" ist die richtige
@@ -148,6 +153,7 @@ export function scoreEntity(rule: SlotRule, e: EntityInfo): Candidate | null {
   const numeric = e.entity.state !== "" && !isNaN(Number(e.entity.state));
   if (rule.numeric === false && numeric) return null;
   if (rule.units?.length && !rule.units.includes(e.unit)) return null;
+  if (rule.feature && !(Number(e.entity.attributes.supported_features) & rule.feature)) return null;
 
   let score = 1;
   const reasons: string[] = [];
@@ -188,6 +194,9 @@ export function candidatesFor(slot: string, infos: EntityInfo[]): Candidate[] {
     .filter((c): c is Candidate => !!c)
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 }
+
+/** Wetter fürs Bild und die Begrüßung: das zugeordnete, sonst irgendeines */
+export const weatherId = (mapping: Record<string, string | undefined>, infos: EntityInfo[]) => mapping["weather.forecast"] ?? infos.find((i) => i.domain === "weather")?.id;
 
 /* ----------------------------- Geräte-Typen ----------------------------- */
 

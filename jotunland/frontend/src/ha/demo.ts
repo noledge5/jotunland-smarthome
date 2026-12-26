@@ -1,4 +1,4 @@
-import { PRICES, type PriceDays } from "../cheap";
+import { PRICES, SUN, type PriceDays, type SunPlan } from "../cheap";
 import { addDays } from "../history";
 import { HOLIDAY_OPTIONS, holidays } from "../holidays";
 import { BOOST, dayKey, heatingAt, HOLIDAYS, holidaysOf, HOUSE_IDS, HOUSE_WEEKEND, MANUAL, modeOf, OWN, planIdsOf, type PlanEntry, weekendIdsOf, type Span } from "../roomPlan";
@@ -159,9 +159,10 @@ function initialStates(): HassEntities {
     e("person.alex", "home", { friendly_name: "Alex" }),
     e("person.kim", "home", { friendly_name: "Kim" }),
     e("zone.home", 2, { friendly_name: "Zuhause", persons: ["person.alex", "person.kim"] }),
-    e("weather.forecast_home", "partlycloudy", { friendly_name: "Zuhause", temperature: 9.4, temperature_unit: "°C" }),
+    e("weather.forecast_home", "partlycloudy", { friendly_name: "Zuhause", temperature: 9.4, temperature_unit: "°C", cloud_coverage: 40, supported_features: 3 }),
     e("sensor.nord_pool_ger_aktueller_preis", 0.0843, { friendly_name: "Nord Pool GER Aktueller Preis", unit_of_measurement: "EUR/kWh", state_class: "measurement" }),
     e(PRICES, "unknown", { friendly_name: "Jotunland Strompreise", device_class: "date", tage: {}, start: Date.now() / 1000 - 260_000 }),
+    e(SUN, "unknown", { friendly_name: "Jotunland Sonne", unit_of_measurement: "kWh", fassungen: [] }),
 
     e("input_boolean.jotunland_abwesend", "off", { friendly_name: "Abwesend", icon: "mdi:airplane" }),
     e("input_boolean.jotunland_sommerbetrieb", "off", { friendly_name: "Sommerbetrieb (Pellets aus)" }),
@@ -298,6 +299,8 @@ export function startDemo(onChange: (s: HassEntities) => void): DemoHome {
     set("sensor.nord_pool_ger_aktueller_preis", sim.price);
     const days = demoDays(Date.now()), last = Object.keys(days).at(-1)!;
     if (states[PRICES].state !== last) set(PRICES, last, { tage: days });
+    const sun = demoSun(Date.now(), states[SUN].attributes.fassungen as SunPlan[]);
+    if (sun) set(SUN, Math.round(sun.vorab[dayKey(new Date())]), sun);
     set("sun.sun", sim.day ? "above_horizon" : "below_horizon", sunAt(Date.now()));
     // Im Flur geht immer mal jemand vorbei
     const sec = (Date.now() / 1000) % 75;
@@ -660,6 +663,31 @@ function demoDays(now: number): PriceDays {
     const n = Math.round((addDays(day, 1) - day) / 900_000);
     return [dayKey(new Date(day)), { seit: (day - 39_600_000) / 1000, preise: Array.from({ length: n }, (_, i) => Math.round(demoPrice(day, i / 4) * 10_000)) }];
   }));
+}
+/** Wie sensor.jotunland_sonne im Paket: alle drei Stunden eine neue Vorhersage. Sie liegt je Tag etwas daneben. undefined: es ist noch die alte */
+function demoSun(now: number, old: SunPlan[]) {
+  const today = dayStart(now), every = 3 * 3_600_000, newest = today + Math.floor((now + 600_000 - today) / every) * every - 600_000;
+  if (old.at(-1)?.ab === newest / 1000) return undefined;
+  const mean = (day: number, h: number, f: (x: Sim) => number) => simDay(day).slice(h * 12, h * 12 + 12).reduce((sum, x) => sum + f(x), 0) / 12;
+  const pv = (day: number) => Array.from({ length: 24 }, (_, h) => Math.round(mean(day, h, (x) => x.pv) * (0.86 + 0.24 * rand(day / DAY_MS + 5))));
+  const uebrig = (day: number) => {
+    let platz = 7500;
+    return pv(day).map((w, h) => {
+      const o = Math.max(0, w - mean(day, h, (x) => x.house)), b = Math.min(o, platz);
+      platz -= b;
+      return Math.round(o - b);
+    });
+  };
+  const key = (day: number) => dayKey(new Date(day)), kwh = (day: number) => Math.round(pv(day).reduce((a, b) => a + b, 0) / 100) / 10;
+  return {
+    pv: Object.fromEntries([today, addDays(today, 1)].map((d) => [key(d), pv(d)])),
+    fassungen: Array.from({ length: 10 }, (_, k): SunPlan => {
+      const ab = newest - (9 - k) * every, tag = dayStart(ab);
+      return { ab: ab / 1000, tag: tag / 1000, uebrig: [...uebrig(tag), ...uebrig(addDays(tag, 1))] };
+    }),
+    vorab: Object.fromEntries(Array.from({ length: 8 }, (_, k) => addDays(today, k - 7)).map((d) => [key(d), kwh(d)])),
+    gelernt: { am: key(today) },
+  };
 }
 const simAt = (t: number): Sim => {
   const day = dayStart(t);

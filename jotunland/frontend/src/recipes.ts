@@ -2,6 +2,7 @@ import {
   AlarmClock, BatteryLow, Bell, Blinds, Car, DoorOpen, Droplets, Euro, Footprints, LogOut, Moon, PersonStanding, Pointer, Siren, Snowflake, Sun, SunDim, Sunset, Thermometer, TimerOff, VenetianMask, WashingMachine, Waves, type LucideIcon,
 } from "lucide-react";
 import { AWAY, CHARGE_MODE, emptyModel, fillSame, HOME, SURPLUS, wantOf, type Action, type Model } from "./automation";
+import type { Cheap } from "./cheap";
 import { candidates } from "./components/EntityPicker";
 import type { Tone } from "./components/ui";
 import { isDimmable, STAIR } from "./dim";
@@ -19,6 +20,8 @@ export interface Recipe {
   needs?: Fits[];
   /** nur, wenn Home Assistant die Strompreise im Voraus kennt */
   forecast?: true;
+  /** rechnet eigenen Strom ein, wenn es eine Sonnenvorhersage gibt */
+  sun?: true;
   /** Alle passenden Geräte gleich vorauswählen; skip: außer denen dieser Integrationen */
   all?: { use: "state" | "number" | "do"; want: string[]; skip?: string[] };
   model: Partial<Model>;
@@ -92,8 +95,8 @@ export const RECIPES: { group: string; tone: Tone; list: Recipe[] }[] = [
     list: [
       { icon: Sun, title: "Sonnenstrom nutzen", text: "Gerät einschalten, wenn genug übrig ist", needs: [is([SURPLUS])], model: { triggers: [{ k: "number", entity: SURPLUS, op: "above", value: 1500, min: 10 }], actions: [pick] } },
       { icon: Bell, title: "Sonne satt", text: "Meldung, wenn jetzt gut Zeit zum Waschen wäre", needs: [is([SURPLUS])], model: { alias: "Sonne satt", triggers: [{ k: "number", entity: SURPLUS, op: "above", value: 2500, min: 15 }], conditions: [{ k: "time", from: "09:00", to: "16:00" }, { k: "pause", min: 720 }], actions: [{ k: "notify", title: "Sonne satt", message: "Gerade sind [Wert] übrig – gute Zeit für Waschmaschine oder Spüler." }] } },
-      { icon: Euro, title: "Zur günstigsten Zeit einschalten", text: "Gerät läuft, wenn der Strom am wenigsten kostet", forecast: true, model: { triggers: [{ k: "cheap", len: 0, from: "00:00", to: "00:00" }], actions: [pick] } },
-      { icon: Bell, title: "Strom ist günstig", text: "Meldung, wenn tagsüber die billigsten Stunden anfangen", forecast: true, model: { alias: "Strom ist günstig", triggers: [{ k: "cheap", len: 180, from: "07:00", to: "22:00" }], actions: [{ k: "notify", title: "Strom ist gerade günstig", message: "Bis [Ende] Uhr kostet er am wenigsten – gute Zeit für Waschmaschine oder Spüler." }] } },
+      { icon: Euro, title: "Zur günstigsten Zeit einschalten", text: "Gerät läuft, wenn der Strom am wenigsten kostet", forecast: true, sun: true, model: { triggers: [{ k: "cheap", len: 0, from: "00:00", to: "00:00" }], actions: [pick] } },
+      { icon: Bell, title: "Strom ist günstig", text: "Meldung, wenn tagsüber die billigsten Stunden anfangen", forecast: true, sun: true, model: { alias: "Strom ist günstig", triggers: [{ k: "cheap", len: 180, from: "07:00", to: "22:00" }], actions: [{ k: "notify", title: "Strom ist gerade günstig", message: "Bis [Ende] Uhr kostet er am wenigsten – gute Zeit für Waschmaschine oder Spüler." }] } },
       { icon: Car, title: "Auto günstig laden", text: "Nachts in den billigsten Stunden, sonst mit Sonne", forecast: true, needs: [is(["automation.jotunland_wallbox_pv_ueberschuss"])], model: { triggers: [{ k: "cheap", len: 240, from: "20:00", to: "06:00" }], conditions: [{ k: "state", entity: CHARGE_MODE, to: "PV-Überschuss" }], actions: [{ k: "do", entity: CHARGE_MODE, service: "select_option", value: "Sofort" }] } },
     ],
   },
@@ -109,9 +112,9 @@ export const recipesForButton = (device: string, infos: EntityInfo[]): Filled[] 
   shownRecipes(infos, false).flatMap((g) => g.list.filter((r) => r.model.triggers?.[0].k === "button").map((r) => ({ ...r, tone: g.tone, model: { ...modelOf(r, infos), triggers: [{ k: "button", device, press: {} }] } })));
 
 /** Vorlagen, in denen ein gerade verbundenes Gerät mitspielt, schon mit ihm gefüllt */
-export function recipesFor(own: EntityInfo[], infos: EntityInfo[], forecast: boolean): Filled[] {
+export function recipesFor(own: EntityInfo[], infos: EntityInfo[], forecast: boolean, sun?: Cheap["sun"]): Filled[] {
   return shownRecipes(infos, forecast).flatMap((g) => g.list.flatMap((r) => {
-    const m = modelOf(r, infos);
+    const m = modelOf(r, infos, sun);
     // Eine Batterie hat fast jedes Gerät – das ist kein Vorschlag wert
     const steps = [...(r.model.triggers ?? []), ...(r.model.actions ?? [])], want = steps.map(wantOf).filter((w) => w && w !== BATTERY);
     for (const w of want) {
@@ -124,8 +127,10 @@ export function recipesFor(own: EntityInfo[], infos: EntityInfo[], forecast: boo
   }));
 }
 
-export function modelOf(r: Recipe, infos: EntityInfo[]): Model {
+/** sun: wie eigener Strom zählt; undefined, solange es keine Sonnenvorhersage gibt */
+export function modelOf(r: Recipe, infos: EntityInfo[], sun?: Cheap["sun"]): Model {
   const m = { ...emptyModel(), ...r.model };
+  if (r.sun && sun) m.triggers = m.triggers.map((t) => (t.k === "cheap" ? { ...t, sun } : t));
   if (!r.all) return m;
   const [entity, ...more] = candidates(infos, r.all.use, r.all.want, r.all.skip);
   return entity ? fillSame(m, r.all.want, { k: "state", entity, more, to: "" }) : m;

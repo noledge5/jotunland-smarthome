@@ -92,6 +92,25 @@ const GUIDES: Guide[] = [
     ],
   },
   {
+    id: "sonne",
+    title: "Sonnenvorhersage",
+    sub: "Met.no · was die Anlage liefert und wann etwas übrig bleibt",
+    steps: [
+      <>Die Wettervorhersage richtet Home Assistant meist gleich zu Beginn ein („Forecast Home“). Fehlt sie: <b>Einstellungen → Geräte & Dienste → Integration hinzufügen → Met.no</b>. Eine Anmeldung braucht es nicht.</>,
+      <>In Jotunland unter <b>Einrichtung</b> einmal <b>Aktualisieren</b> antippen, wenn der Knopf da ist. Home Assistant startet dafür neu.</>,
+      <>Danach steht unter <b>Energie</b> die Karte „Sonnenvorhersage“: Ertrag für heute und morgen, und wann davon etwas übrig bleibt.</>,
+      <>Geräte dann laufen lassen, wenn eigener Strom übrig ist: <b>Automationen → Neu → Zur günstigsten Zeit einschalten</b>. „Eigenen Strom einrechnen“ ist dort schon an.</>,
+    ],
+    tips: [
+      <>Größe und Ausrichtung der Module musst du nicht eintragen. Jotunland lernt aus den letzten drei Wochen, was die Anlage liefert. Eine neue Anlage braucht dafür ein paar Tage.</>,
+      <>Bei mehreren Wetterdiensten: unter <b>Einrichtung → Zuordnung</b> den mit den besten Stundenwerten für diesen Ort wählen.</>,
+      <>Schnee auf den Modulen kennt die Vorhersage nicht. Dann läuft ein Gerät auch einmal mit Netzstrom.</>,
+    ],
+    links: [
+      ["Met.no (home-assistant.io)", "https://www.home-assistant.io/integrations/met/"],
+    ],
+  },
+  {
     id: "wallbox",
     title: "Wallbox eProWallbox Move per OCPP",
     sub: "Free2move eSolutions · noch nicht verbunden",

@@ -126,7 +126,7 @@ describe("Preise von heute und morgen", () => {
   /** Dieselben als ganze Tage, wie das Paket sie kennt */
   const known = (...cts: number[][]): PriceDays => Object.fromEntries(cts.map((c, i) => [`2026-12-${24 + i}`, { seit: 0, preise: Array.from({ length: 96 }, (_, q) => (c[Math.floor(q / 4)] ?? c[c.length - 1]) * 100) }]));
   const HEUTE = [30, 28, 22, 20, 21, 29, 35, 40, 38, 30, 27, 24, 26, 30, 32, 34, 38, 41, 40, 36, 33, 31, 30, 29], MORGEN = [25, 18, 17, 24, 30];
-  const say = (len: number, at: number, days = known(HEUTE), tariffs: Tariff[] = []) => slotsOf(len, days, tariffs, T0 + at * H).map((x) => [x.name, (x.start - T0) / H, (x.end - T0) / H, x.ct]);
+  const say = (len: number, at: number, days = known(HEUTE), tariffs: Tariff[] = []) => slotsOf(len, { days, suns: [] }, tariffs, T0 + at * H).map((x) => [x.name, (x.start - T0) / H, (x.end - T0) / H, x.ct]);
   it("findet die günstigsten Stunden am Stück: jetzt, heute noch und morgen", () => {
     expect(say(120, 0)).toEqual([["Jetzt", 0, 2, 29], ["Heute", 3, 5, 20.5]]);
     // vorbei ist vorbei
@@ -148,9 +148,9 @@ describe("Preise von heute und morgen", () => {
     expect(meanPrice(list, T0 + 0.5 * H, T0 + 1.5 * H)).toBeCloseTo(29);
   });
   it("zeigt dieselben Stunden, die der Ablauf nimmt, und den Preis nach Tarif", () => {
-    const [, heute, morgen] = slotsOf(120, known(HEUTE, MORGEN), [boerse(15)], T0), z = { len: 120, from: "00:00", to: "00:00" };
-    expect(heute.start).toBe(cheapIn(z, known(HEUTE), T0).start);
-    expect(morgen.start).toBe(cheapIn(z, known(HEUTE, MORGEN), T0 + 24 * H).start);
+    const [, heute, morgen] = slotsOf(120, { days: known(HEUTE, MORGEN), suns: [] }, [boerse(15)], T0), z = { len: 120, from: "00:00", to: "00:00" };
+    expect(heute.start).toBe(cheapIn(z, { days: known(HEUTE), suns: [] }, T0).start);
+    expect(morgen.start).toBe(cheapIn(z, { days: known(HEUTE, MORGEN), suns: [] }, T0 + 24 * H).start);
     expect(heute.ct).toBeCloseTo(20.5 * 1.19 + 15);
   });
   it("liest einen Tag aus dem Paket, auch wenn er 23 Stunden hat", () => {

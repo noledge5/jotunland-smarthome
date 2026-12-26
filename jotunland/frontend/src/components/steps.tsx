@@ -9,9 +9,11 @@ import {
   type Action, type Cond, type Model, type NumberTest, type Op, type Part, type Service, type StateTest, type Step, type Test, type Trigger,
 } from "../automation";
 import { isHold, isRelease, pressKey, pressLabel, pressStore, releaseOf, useButtons, type Press } from "../buttons";
+import type { Cheap } from "../cheap";
 import { isDimmable, STAIR, type Dim } from "../dim";
 import { fmtNum } from "../format";
 import { useHasForecast } from "../price";
+import { useSunCost } from "../sun";
 import { Band } from "./Band";
 import { CheapFields } from "./CheapFields";
 import { DimFields } from "./DimFields";
@@ -193,7 +195,8 @@ interface Kind {
   icon: LucideIcon;
   title: string;
   text: string;
-  make: () => Step;
+  /** sun: wie eigener Strom zählt, wenn es eine Sonnenvorhersage gibt */
+  make: (sun?: Cheap["sun"]) => Step;
   use?: Use;
   needs?: (states: typeof store.states, model: Model, forecast: boolean) => boolean;
 }
@@ -206,7 +209,7 @@ const KINDS: Record<Part, Kind[]> = {
     { icon: Pointer, title: "Taster oder Fernbedienung", text: "Kurz, doppelt oder lange gedrückt", make: () => ({ k: "button", device: "", press: {} }) },
     { icon: Gauge, title: "Messwert", text: "Temperatur unter 18 °C, Feuchte über 65 %", use: "number", make: () => ({ k: "number", entity: "", op: "above", value: NaN, min: 0 }) },
     { icon: Sun, title: "PV-Überschuss", text: "Genug Sonnenstrom übrig", needs: has(SURPLUS), make: () => ({ k: "number", entity: SURPLUS, op: "above", value: 1500, min: 10 }) },
-    { icon: Euro, title: "Günstigste Zeit", text: "Wenn der Strom am wenigsten kostet", needs: (_s, _m, forecast) => forecast, make: () => ({ k: "cheap", len: 120, from: "00:00", to: "00:00" }) },
+    { icon: Euro, title: "Günstigste Zeit", text: "Wenn der Strom am wenigsten kostet", needs: (_s, _m, forecast) => forecast, make: (sun) => ({ k: "cheap", len: 120, from: "00:00", to: "00:00", ...(sun && { sun }) }) },
     { icon: Clock, title: "Uhrzeit", text: "Jeden Tag zur selben Zeit", make: () => ({ k: "time", at: "22:00" }) },
     { icon: Sunset, title: "Sonnenauf- oder -untergang", text: "Passt sich der Jahreszeit an", make: () => ({ k: "sun", event: "sunset", offset: 0 }) },
     { icon: Users, title: "Kommen und Gehen", text: "Der Letzte geht, der Erste kommt nach Hause", needs: hasPerson, make: () => ({ k: "number", entity: HOME, op: "below", value: 1, min: 5 }) },
@@ -293,7 +296,7 @@ export function StepSheet({ page, part, value, model, next, onDone, onRemove, on
   onClose: () => void;
 }) {
   const { callService, notify, infos } = useHass();
-  const forecast = useHasForecast();
+  const forecast = useHasForecast(), sun = useSunCost();
   const start = (): { page: string; x?: Step; use: Use; stage: Stage; dir: 1 | -1; picked: string[] } => {
     const x = value, open = x && inner(x);
     return { page, x, use: x ? guessUse(x) : "state", stage: !x ? "kind" : open && !open.entity ? "entity" : "fields", dir: 1, picked: [] };
@@ -316,7 +319,7 @@ export function StepSheet({ page, part, value, model, next, onDone, onRemove, on
       <Sheet {...sheet} sub={sub}>
         <div className="kinds">
           {KINDS[part].filter((k) => !k.needs || k.needs(store.states, model, forecast)).map((k) => (
-            <button key={k.title} type="button" className="more-link" onClick={() => go(k.use ? "entity" : "fields", 1, { x: k.make(), use: k.use ?? guessUse(k.make()) })}>
+            <button key={k.title} type="button" className="more-link" onClick={() => go(k.use ? "entity" : "fields", 1, { x: k.make(sun), use: k.use ?? guessUse(k.make()) })}>
               <span className="icon-disc"><k.icon size={18} /></span>
               <span><b>{k.title}</b><small>{k.text}</small></span>
               <ChevronRight size={18} />

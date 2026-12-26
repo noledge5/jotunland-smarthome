@@ -35,6 +35,14 @@ export interface Series {
   area?: boolean;
   /** Stufen statt schräger Linien (Sollwerte, seltene Meldungen) */
   step?: boolean;
+  /** gestrichelt: erwartet statt gemessen */
+  dash?: boolean;
+  /** gemessen: bleibt kräftig, auch wenn es vorbei ist */
+  real?: boolean;
+  /** in den hervorgehobenen Zeiten nicht nachziehen */
+  quiet?: boolean;
+  /** nur Fläche, ohne Linie */
+  fill?: boolean;
   points: { t: number; v: number | undefined }[];
 }
 
@@ -104,7 +112,7 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
         else seg.push([x(p.t), y(p.v)]);
       }
       close();
-      return { line: parts.join(""), area: s.area ? areas.join("") : "" };
+      return { line: parts.join(""), area: s.area || s.fill ? areas.join("") : "" };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [series, box, w, height, from, to]);
@@ -124,6 +132,12 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
     const i = at === undefined ? times.length - 1 : times.indexOf(at);
     setAt(times[Math.max(0, Math.min(times.length - 1, i + d * Math.max(1, Math.round(times.length / 48))))]);
   };
+  const draw = (s: Series, i: number) => paths[i] && (
+    <g key={s.key}>
+      {paths[i].area && <path d={paths[i].area} fill={s.color} opacity={s.fill ? 0.3 : 0.14} />}
+      {!s.fill && <path d={paths[i].line} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dash ? "1 5" : undefined} />}
+    </g>
+  );
   // Beim Neuladen verschwundene Zeitpunkte nicht weiter anzeigen
   const cursor = at !== undefined && times.includes(at) ? at : undefined;
   const valueAt = (s: Series, t: number) => {
@@ -151,20 +165,20 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
             <text key={k.t} className="axis" x={x(k.t)} y={height - 5} textAnchor={k.t <= from ? "start" : k.t >= to ? "end" : "middle"}>{k.label}</text>
           ))}
           {picks.map(({ key: k, ...r }) => <PickBand key={k} {...r} y={PAD.t} height={ih} />)}
-          {paths.map((p, i) => p.area && <path key={`a${series[i].key}`} d={p.area} fill={series[i].color} opacity={0.14} />)}
-          {paths.map((p, i) => <path key={series[i].key} d={p.line} fill="none" stroke={series[i].color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
+          {series.map((s, i) => !s.real && draw(s, i))}
           {picks.length > 0 && (
             <>
               <clipPath id={clip}>{picks.map(({ key: k, ...r }) => <rect key={k} {...r} y={0} height={height} />)}</clipPath>
-              {paths.map((p, i) => <path key={`${series[i].key}${picks.map((r) => `${r.x} ${r.width}`)}`} className="pick-line" d={p.line} clipPath={`url(#${clip})`} />)}
+              {paths.map((p, i) => !series[i].quiet && <path key={`${series[i].key}${picks.map((r) => `${r.x} ${r.width}`)}`} className="pick-line" d={p.line} clipPath={`url(#${clip})`} />)}
             </>
           )}
           {faded.map((f) => <rect key={f.start} className="past" x={x(f.start)} width={x(f.end) - x(f.start)} y={PAD.t - 3} height={ih + 6} />)}
+          {series.map((s, i) => s.real && draw(s, i))}
           {past !== undefined && (
             <>
               <line className="now" x1={x(past)} x2={x(past)} y1={PAD.t} y2={PAD.t + ih} />
               {series.map((s) => {
-                const v = valueAt(s, past);
+                const v = s.dash || s.fill ? undefined : valueAt(s, past);
                 return v === undefined ? null : <circle key={s.key} cx={x(past)} cy={y(v)} r={5} className="now-dot" />;
               })}
             </>
@@ -185,7 +199,7 @@ export function TimeChart({ series, from, to, height = 200, format, tick, xTicks
           <time>{new Date(cursor).toLocaleString("de-DE", to - from > 90_000_000 ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" })}</time>
           {series.map((s) => {
             const v = valueAt(s, cursor);
-            return <TipRow key={s.key} color={s.color} value={v === undefined ? "–" : format(v)} label={s.label} />;
+            return v !== undefined && <TipRow key={s.key} color={s.color} value={format(v)} label={s.label} />;
           })}
         </Tip>
       )}
@@ -293,10 +307,11 @@ export function BarChart({ groups, series, height = 200, format, tick, label, un
   );
 }
 
-export function Legend({ items, line }: { items: { label: string; color: string }[]; line?: boolean }) {
+/** line: Striche statt Kästchen; einzelne Einträge können gestrichelt oder ein Kästchen sein */
+export function Legend({ items, line }: { items: { label: string; color: string; as?: "dash" | "box" }[]; line?: boolean }) {
   return (
     <ul className={`legend ${line ? "line" : ""}`}>
-      {items.map((i) => <li key={i.label}><i style={{ background: i.color }} />{i.label}</li>)}
+      {items.map((i) => <li key={i.label}><i data-as={i.as} style={{ color: i.color }} />{i.label}</li>)}
     </ul>
   );
 }
